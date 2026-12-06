@@ -31,21 +31,25 @@ TEST(manual_forward_and_back_run_all_four_wheels_at_full_power) {
   CHECK(b.fl == -1.0f && b.fr == -1.0f && b.rl == -1.0f && b.rr == -1.0f);
 }
 
-TEST(manual_turn_on_the_spot_runs_only_the_outside_wheels_forward) {
+TEST(manual_turn_on_the_spot_drives_the_outside_wheels_and_sets_the_inside_ones) {
   WheelSpeeds r = mixSkidSteerManual(0.0f, 0.9f, 0.8f, 1.0f);  // right turn: left side forward, right side stopped
   CHECK(r.fl == 1.0f && r.rl == 1.0f && r.fr == TURN_INNER_SPEED && r.rr == TURN_INNER_SPEED);
   WheelSpeeds l = mixSkidSteerManual(0.0f, -0.9f, 0.8f, 1.0f);  // left turn: right side forward, left side stopped
   CHECK(l.fr == 1.0f && l.rr == 1.0f && l.fl == TURN_INNER_SPEED && l.rl == TURN_INNER_SPEED);
 }
 
-TEST(manual_turn_on_the_spot_never_reverses_a_wheel) {
+TEST(manual_turn_on_the_spot_is_symmetric_and_within_full_scale) {
   for (int ti = -10; ti <= 10; ti++)
     for (int si = -10; si <= 10; si++) {
       const float t = ti / 10.0f, s = si / 10.0f;
       WheelSpeeds w = mixSkidSteerManual(t, s, 0.8f, 1.0f);
       CHECK(fabsf(w.fl) <= 1.0f && fabsf(w.fr) <= 1.0f && fabsf(w.rl) <= 1.0f && fabsf(w.rr) <= 1.0f);
-      if (fabsf(s) >= fabsf(t)) CHECK(w.fl >= 0.0f && w.fr >= 0.0f && w.rl >= 0.0f && w.rr >= 0.0f);
-      CHECK(w.fl == w.rl && w.fr == w.rr);
+      CHECK(w.fl == w.rl && w.fr == w.rr);  // the two wheels on one side always get the same command
+      if (fabsf(s) >= fabsf(t) && fabsf(s) >= 0.3f) {
+        const float outer = s > 0 ? w.fl : w.fr, inner = s > 0 ? w.fr : w.fl;
+        CHECK(outer == 1.0f);
+        CHECK_NEAR(inner, TURN_INNER_SPEED, 1e-6);
+      }
     }
 }
 

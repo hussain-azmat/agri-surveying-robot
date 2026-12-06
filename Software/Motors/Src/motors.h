@@ -41,7 +41,7 @@ inline WheelSpeeds mixSkidSteer(float throttle, float turn, float limit = 1.0f) 
 
 // Manual driving (Dec 2026 bench findings: spinning with one side reversing stalls the rover; a weak mixed turn only hums).
 //  * Mostly turn (|turn| >= |throttle|): a turn on the spot. The OUTSIDE wheels run forward at full `power`, the others run
-//    forward at TURN_INNER_SPEED of it (0 = stopped). No wheel ever reverses.
+//    at TURN_INNER_SPEED of it (positive = forward, 0 = stopped, negative = reversing: a true spin on the spot).
 //  * Mostly throttle and no real turn (|turn| < 0.3): straight forward or back at full `power`.
 //  * Both (a D-pad diagonal, a joystick within 45 degrees of straight): a normal arc, the two sides scaled so the faster one
 //    is at full `power`; both sides go the same way.
@@ -54,7 +54,7 @@ inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, f
   if (fmaxf(at, as) < 0.3f) return w;  // small nudges are ignored: only deliberate commands move the rover
   const float p = clampf(power, 0.0f, 1.0f);
   if (as >= at) {  // turn: outside wheels forward, inside wheels slow or stopped
-    const float inner = clampf(TURN_INNER_SPEED, 0.0f, 1.0f) * p;
+    const float inner = clampf(TURN_INNER_SPEED, -1.0f, 1.0f) * p;  // negative = inside wheels reverse (a true spin)
     if (turn > 0.0f) {  // right: left side is the outside
       w.fl = w.rl = p;
       w.fr = w.rr = inner;
