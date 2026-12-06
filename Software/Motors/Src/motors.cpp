@@ -111,9 +111,10 @@ void motorsSetWheels(const float target[W_COUNT]) {
   }
 }
 
-void motorsDrive(float throttle, float turn, float limit, float manualPower) {
-  const WheelSpeeds s = manualPower > 0.0f ? mixSkidSteerManual(throttle, turn, limit, manualPower)
-                                           : mixSkidSteer(throttle, turn, limit);
+void motorsDrive(float throttle, float turn, float limit, float manualPower, float holdCorr) {
+  WheelSpeeds s = manualPower > 0.0f ? mixSkidSteerManual(throttle, turn, limit, manualPower)
+                                     : mixSkidSteer(throttle, turn, limit);
+  if (manualPower > 0.0f && manualIsStraight(throttle, turn)) s = applyHold(s, holdCorr);
   const float t[W_COUNT] = {s.fl, s.fr, s.rl, s.rr};
   motorsSetWheels(t);
 }

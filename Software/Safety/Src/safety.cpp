@@ -300,6 +300,7 @@ void controlTask(void*) {
   FollowStatus fs;
   ImuWindow imuWin;            // raw IMU readings averaged between two log rows
   StraightMonitor straight;    // veer from a straight line while no turn is commanded
+  HeadingHold hold;            // gyro correction that keeps straight manual driving straight
   bool logWasOn = false;
   uint32_t fixesSinceRow = 0, lastRowMs = 0, lastGgaMs = 0;
 
@@ -359,6 +360,8 @@ void controlTask(void*) {
     const SafetyOutput so = safetyEvaluate(in, stateSafetyParams(s.cfg), &g_safeMem);
 
     // ---- 5. Act ----
+    const bool holdActive = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL && manualIsStraight(s.cmdThrottle, s.cmdTurn);
+    const float holdC = hold.update(dt, im.yawRateDps, im.ok, holdActive);
     if (so.disarm) {
       motorsStop();
       pathAutoStop();
@@ -374,7 +377,7 @@ void controlTask(void*) {
         motorsStop();
       }
     } else if (s.mode == Mode::MANUAL) {
-      motorsDrive(s.cmdThrottle, s.cmdTurn, s.cfg.maxSpeed, MANUAL_POWER);
+      motorsDrive(s.cmdThrottle, s.cmdTurn, s.cfg.maxSpeed, MANUAL_POWER, holdC);
     } else if (s.mode == Mode::AUTO) {
       motorsDrive(fc.throttle, fc.turn, 1.0f);
     }

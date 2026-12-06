@@ -79,6 +79,52 @@ inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, f
   return w;
 }
 
+// Heading hold for straight manual driving. The wheels get the same command, but the motors, the load and the battery sag
+// are never identical, so the rover veers. The gyro measures the yaw rate (clockwise positive, deg/s); a PI controller on the
+// rate and on the angle turned since the run began produces a correction `c` (clockwise veer -> c > 0, counter-clockwise ->
+// c < 0), which applyHold() uses to slow the side that is running away. At full power the only way to steer is to slow a side.
+struct HeadingHold {
+  static constexpr float SETTLE_S = 0.4f;     // let the ramp and the previous move finish before measuring
+  static constexpr float KP = 0.010f;         // per deg/s
+  static constexpr float KI = 0.010f;         // per degree turned
+  static constexpr float MAX_C = 0.40f;       // never slow a side by more than 40%
+  static constexpr float MAX_ERR_DEG = 40.0f; // anti-windup
+  // Call every control tick. `active`: straight manual driving right now.
+  float update(float dt, float yawRateDps, bool imuOk, bool active) {
+    if (!active || !imuOk || !isfinite(yawRateDps) || !isfinite(dt) || dt <= 0.0f) {
+      t_ = 0; err_ = 0; c_ = 0;
+      return 0.0f;
+    }
+    t_ += dt;
+    if (t_ < SETTLE_S) return 0.0f;
+    err_ = clampf(err_ + yawRateDps * dt, -MAX_ERR_DEG, MAX_ERR_DEG);
+    c_ = clampf(KP * yawRateDps + KI * err_, -MAX_C, MAX_C);
+    return c_;
+  }
+  float correction() const { return c_; }
+ private:
+  float t_ = 0, err_ = 0, c_ = 0;
+};
+
+// Applies a heading-hold correction to straight wheel speeds (all four equal, either direction): the side whose speed would
+// push the rover further the wrong way is slowed by |c|. c > 0 = veering clockwise, so slow the LEFT side when going forward;
+// going backward the signs of the wheel speeds flip, so the RIGHT side is slowed instead.
+inline WheelSpeeds applyHold(WheelSpeeds w, float c) {
+  if (!isfinite(c) || c == 0.0f) return w;
+  c = clampf(c, -HeadingHold::MAX_C, HeadingHold::MAX_C);
+  const bool forward = (w.fl + w.fr + w.rl + w.rr) > 0.0f;
+  const bool slowLeft = (c > 0.0f) == forward;
+  const float k = 1.0f - fabsf(c);
+  if (slowLeft) { w.fl *= k; w.rl *= k; }
+  else          { w.fr *= k; w.rr *= k; }
+  return w;
+}
+
+// True when manual driving at this command is a straight move (forward or back), the one the heading hold may correct.
+inline bool manualIsStraight(float throttle, float turn) {
+  return isfinite(throttle) && isfinite(turn) && fabsf(throttle) >= 0.3f && fabsf(turn) < 0.3f;
+}
+
 // PWM on the IN pins, for L298N modules whose EN jumper is fitted (EN always high; MOTOR_EN_WIRED false in config.h).
 // The wheel runs while exactly ONE IN pin carries the duty and the other is LOW; both LOW is a stop. dir: +1 forward,
 // -1 reverse, 0 stop.
@@ -110,7 +156,8 @@ void motorsBegin();
 // Skid-steer drive: throttle and turn in [-1, 1] (turn > 0 = clockwise/right), scaled by `limit`.
 // Takes effect through the slew limiter in motorsUpdate().
 // `manualPower` > 0 (manual driving) selects the four-move mode at that wheel speed (see mixSkidSteerManual).
-void motorsDrive(float throttle, float turn, float limit = 1.0f, float manualPower = 0.0f);
+// `holdCorr` (manual power mode only): heading-hold correction from HeadingHold, applied when the move is straight.
+void motorsDrive(float throttle, float turn, float limit = 1.0f, float manualPower = 0.0f, float holdCorr = 0.0f);
 // Direct per-wheel targets in [-1, 1] (FL, FR, RL, RR). Used by drive and by the bench test.
 void motorsSetWheels(const float target[W_COUNT]);
 // Immediate stop: targets AND outputs go to zero this instant (no ramp).

@@ -73,6 +73,53 @@ TEST(manual_power_never_exceeds_full_scale_or_trusts_garbage) {
   CHECK(m.fl == 0.0f && m.fr == 0.0f);
 }
 
+// ------------------------------------------------------------ heading hold ----
+
+TEST(hold_slows_the_left_side_when_going_forward_and_veering_clockwise) {
+  WheelSpeeds f = mixSkidSteerManual(1.0f, 0.0f, 0.8f, 1.0f);
+  WheelSpeeds a = applyHold(f, 0.2f);  // clockwise veer
+  CHECK_NEAR(a.fl, 0.8, 1e-6); CHECK_NEAR(a.rl, 0.8, 1e-6);
+  CHECK(a.fr == 1.0f && a.rr == 1.0f);
+  WheelSpeeds b = applyHold(f, -0.2f);  // counter-clockwise veer
+  CHECK_NEAR(b.fr, 0.8, 1e-6); CHECK(b.fl == 1.0f);
+}
+
+TEST(hold_slows_the_right_side_when_going_back_and_veering_clockwise) {
+  WheelSpeeds r = mixSkidSteerManual(-1.0f, 0.0f, 0.8f, 1.0f);
+  WheelSpeeds a = applyHold(r, 0.2f);
+  CHECK_NEAR(a.fr, -0.8, 1e-6); CHECK_NEAR(a.rr, -0.8, 1e-6);
+  CHECK(a.fl == -1.0f && a.rl == -1.0f);
+}
+
+TEST(hold_is_capped_and_ignores_garbage) {
+  WheelSpeeds f = mixSkidSteerManual(1.0f, 0.0f, 0.8f, 1.0f);
+  WheelSpeeds a = applyHold(f, 5.0f);
+  CHECK_NEAR(a.fl, 1.0f - HeadingHold::MAX_C, 1e-6);
+  WheelSpeeds n = applyHold(f, NAN);
+  CHECK(n.fl == 1.0f && n.fr == 1.0f);
+}
+
+TEST(hold_waits_to_settle_then_follows_the_yaw_rate_and_resets) {
+  HeadingHold h;
+  CHECK(h.update(0.01f, 10.0f, true, true) == 0.0f);  // inside the settle time
+  float c = 0;
+  for (int i = 0; i < 100; i++) c = h.update(0.01f, 5.0f, true, true);  // 1 s of 5 deg/s clockwise
+  CHECK(c > 0.0f && c <= HeadingHold::MAX_C);
+  CHECK(h.update(0.01f, 5.0f, true, false) == 0.0f);  // a stop or a turn resets it
+  CHECK(h.update(0.01f, 5.0f, true, true) == 0.0f);   // and it has to settle again
+  HeadingHold g;
+  for (int i = 0; i < 100; i++) g.update(0.01f, -5.0f, true, true);
+  CHECK(g.correction() < 0.0f);
+  HeadingHold z;
+  for (int i = 0; i < 100; i++) z.update(0.01f, 5.0f, false, true);  // IMU not answering: no correction
+  CHECK(z.correction() == 0.0f);
+}
+
+TEST(manual_is_straight_only_for_a_deliberate_forward_or_back) {
+  CHECK(manualIsStraight(1.0f, 0.0f) && manualIsStraight(-0.5f, 0.2f));
+  CHECK(!manualIsStraight(0.2f, 0.0f) && !manualIsStraight(1.0f, 0.55f) && !manualIsStraight(0.0f, 1.0f));
+}
+
 // ----------------------------------------------- PWM on the IN pins (EN jumpered high) ----
 
 TEST(in_pwm_puts_the_duty_on_exactly_one_pin) {
