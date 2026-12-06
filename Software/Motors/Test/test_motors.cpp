@@ -31,25 +31,33 @@ TEST(manual_forward_and_back_run_all_four_wheels_at_full_power) {
   CHECK(b.fl == -1.0f && b.fr == -1.0f && b.rl == -1.0f && b.rr == -1.0f);
 }
 
-TEST(manual_turn_runs_only_the_outside_wheels_forward) {
+TEST(manual_turn_on_the_spot_runs_only_the_outside_wheels_forward) {
   WheelSpeeds r = mixSkidSteerManual(0.0f, 0.9f, 0.8f, 1.0f);  // right turn: left side forward, right side stopped
   CHECK(r.fl == 1.0f && r.rl == 1.0f && r.fr == 0.0f && r.rr == 0.0f);
   WheelSpeeds l = mixSkidSteerManual(0.0f, -0.9f, 0.8f, 1.0f);  // left turn: right side forward, left side stopped
   CHECK(l.fr == 1.0f && l.rr == 1.0f && l.fl == 0.0f && l.rl == 0.0f);
 }
 
-TEST(manual_turn_never_reverses_a_wheel) {
+TEST(manual_turn_on_the_spot_never_reverses_a_wheel) {
   for (int ti = -10; ti <= 10; ti++)
     for (int si = -10; si <= 10; si++) {
-      WheelSpeeds w = mixSkidSteerManual(ti / 10.0f, si / 10.0f, 0.8f, 1.0f);
-      if (fabsf(ti / 10.0f) < fabsf(si / 10.0f)) CHECK(w.fl >= 0.0f && w.fr >= 0.0f && w.rl >= 0.0f && w.rr >= 0.0f);
-      CHECK(fabsf(w.fl) <= 1.0f && fabsf(w.fr) <= 1.0f);
+      const float t = ti / 10.0f, s = si / 10.0f;
+      WheelSpeeds w = mixSkidSteerManual(t, s, 0.8f, 1.0f);
+      CHECK(fabsf(w.fl) <= 1.0f && fabsf(w.fr) <= 1.0f && fabsf(w.rl) <= 1.0f && fabsf(w.rr) <= 1.0f);
+      if (fabsf(s) >= fabsf(t)) CHECK(w.fl >= 0.0f && w.fr >= 0.0f && w.rl >= 0.0f && w.rr >= 0.0f);
+      CHECK(w.fl == w.rl && w.fr == w.rr);
     }
 }
 
-TEST(manual_dominant_axis_wins_and_small_nudges_stop) {
-  WheelSpeeds d = mixSkidSteerManual(1.0f, 0.55f, 0.8f, 1.0f);  // D-pad diagonal: forward wins
-  CHECK(d.fl == 1.0f && d.fr == 1.0f);
+TEST(manual_diagonal_is_a_normal_arc_with_both_sides_the_same_way) {
+  WheelSpeeds d = mixSkidSteerManual(1.0f, 0.55f, 0.8f, 1.0f);  // D-pad top right
+  CHECK_NEAR(d.fl, 1.0, 1e-6);
+  CHECK(d.fr > 0.0f && d.fr < d.fl);
+  WheelSpeeds e = mixSkidSteerManual(1.0f, -0.55f, 0.8f, 1.0f);  // top left
+  CHECK_NEAR(e.fr, 1.0, 1e-6);
+  CHECK(e.fl > 0.0f && e.fl < e.fr);
+  WheelSpeeds b = mixSkidSteerManual(-1.0f, -0.55f, 0.8f, 1.0f);  // reversing arc: both sides backward
+  CHECK(b.fl < 0.0f && b.fr < 0.0f);
   WheelSpeeds n = mixSkidSteerManual(0.2f, -0.25f, 0.8f, 1.0f);  // under the 0.3 dead band
   CHECK(n.fl == 0.0f && n.fr == 0.0f && n.rl == 0.0f && n.rr == 0.0f);
 }

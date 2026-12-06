@@ -39,11 +39,13 @@ inline WheelSpeeds mixSkidSteer(float throttle, float turn, float limit = 1.0f) 
   return w;
 }
 
-// Manual driving is four moves only: forward, back, left, right (Dec 2026 bench finding: spinning on the spot with one side
-// reversing stalls the rover, a gentle mixed turn only hums). The stronger of throttle/turn picks the move, and the wheels run
-// at `power` (0..1, full scale). A turn drives only the wheels on the OUTSIDE of the turn forward and stops the others: no
-// wheel ever runs backward in a turn. Commands under 0.3 are ignored. Auto mode keeps using mixSkidSteer.
-// (`limit` only matters as a stop: limit 0 means stopped.)
+// Manual driving (Dec 2026 bench findings: spinning with one side reversing stalls the rover; a weak mixed turn only hums).
+//  * Mostly turn (|turn| >= |throttle|): a turn on the spot. The OUTSIDE wheels run forward at full `power`, the others run
+//    forward at TURN_INNER_SPEED of it (0 = stopped). No wheel ever reverses.
+//  * Mostly throttle and no real turn (|turn| < 0.3): straight forward or back at full `power`.
+//  * Both (a D-pad diagonal, a joystick within 45 degrees of straight): a normal arc, the two sides scaled so the faster one
+//    is at full `power`; both sides go the same way.
+// Commands under 0.3 are ignored. `limit` only matters as a stop (0 = stopped). Auto mode keeps using mixSkidSteer.
 inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, float power) {
   WheelSpeeds w;  // all stopped
   if (!isfinite(throttle) || !isfinite(turn) || !isfinite(limit) || !isfinite(power)) return w;
@@ -51,13 +53,22 @@ inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, f
   const float at = fabsf(throttle), as = fabsf(turn);
   if (fmaxf(at, as) < 0.3f) return w;  // small nudges are ignored: only deliberate commands move the rover
   const float p = clampf(power, 0.0f, 1.0f);
-  if (at >= as) {  // forward / back: all four wheels the same way
+  if (as >= at) {  // turn: outside wheels forward, inside wheels slow or stopped
+    const float inner = clampf(TURN_INNER_SPEED, 0.0f, 1.0f) * p;
+    if (turn > 0.0f) {  // right: left side is the outside
+      w.fl = w.rl = p;
+      w.fr = w.rr = inner;
+    } else {
+      w.fr = w.rr = p;
+      w.fl = w.rl = inner;
+    }
+  } else if (as < 0.3f) {  // straight
     const float v = (throttle > 0.0f ? p : -p);
     w.fl = w.fr = w.rl = w.rr = v;
-  } else if (turn > 0.0f) {  // right: left side forward, right side stopped
-    w.fl = w.rl = p;
-  } else {  // left: right side forward, left side stopped
-    w.fr = w.rr = p;
+  } else {  // arc
+    const WheelSpeeds m = mixSkidSteer(throttle, turn, 1.0f);
+    w.fl = m.fl * p;  w.rl = m.rl * p;
+    w.fr = m.fr * p;  w.rr = m.rr * p;
   }
   return w;
 }
