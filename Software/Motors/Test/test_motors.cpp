@@ -33,9 +33,9 @@ TEST(manual_forward_and_back_run_all_four_wheels_at_full_power) {
 
 TEST(manual_turn_on_the_spot_runs_only_the_outside_wheels_forward) {
   WheelSpeeds r = mixSkidSteerManual(0.0f, 0.9f, 0.8f, 1.0f);  // right turn: left side forward, right side stopped
-  CHECK(r.fl == 1.0f && r.rl == 1.0f && r.fr == 0.0f && r.rr == 0.0f);
+  CHECK(r.fl == 1.0f && r.rl == 1.0f && r.fr == TURN_INNER_SPEED && r.rr == TURN_INNER_SPEED);
   WheelSpeeds l = mixSkidSteerManual(0.0f, -0.9f, 0.8f, 1.0f);  // left turn: right side forward, left side stopped
-  CHECK(l.fr == 1.0f && l.rr == 1.0f && l.fl == 0.0f && l.rl == 0.0f);
+  CHECK(l.fr == 1.0f && l.rr == 1.0f && l.fl == TURN_INNER_SPEED && l.rl == TURN_INNER_SPEED);
 }
 
 TEST(manual_turn_on_the_spot_never_reverses_a_wheel) {
@@ -52,12 +52,12 @@ TEST(manual_turn_on_the_spot_never_reverses_a_wheel) {
 TEST(manual_diagonal_is_a_normal_arc_with_both_sides_the_same_way) {
   WheelSpeeds d = mixSkidSteerManual(1.0f, 0.55f, 0.8f, 1.0f);  // D-pad top right
   CHECK_NEAR(d.fl, 1.0, 1e-6);
-  CHECK(d.fr > 0.0f && d.fr < d.fl);
+  CHECK(d.fr >= ARC_INNER_MIN_SPEED - 1e-6f && d.fr < d.fl);  // slower side lifted to the floor, same direction
   WheelSpeeds e = mixSkidSteerManual(1.0f, -0.55f, 0.8f, 1.0f);  // top left
   CHECK_NEAR(e.fr, 1.0, 1e-6);
-  CHECK(e.fl > 0.0f && e.fl < e.fr);
+  CHECK(e.fl >= ARC_INNER_MIN_SPEED - 1e-6f && e.fl < e.fr);
   WheelSpeeds b = mixSkidSteerManual(-1.0f, -0.55f, 0.8f, 1.0f);  // reversing arc: both sides backward
-  CHECK(b.fl < 0.0f && b.fr < 0.0f);
+  CHECK(b.fl < 0.0f && b.fr < 0.0f && b.fl >= -1.0f && b.fr >= -1.0f);
   WheelSpeeds n = mixSkidSteerManual(0.2f, -0.25f, 0.8f, 1.0f);  // under the 0.3 dead band
   CHECK(n.fl == 0.0f && n.fr == 0.0f && n.rl == 0.0f && n.rr == 0.0f);
 }

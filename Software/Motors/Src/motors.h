@@ -67,8 +67,14 @@ inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, f
     w.fl = w.fr = w.rl = w.rr = v;
   } else {  // arc
     const WheelSpeeds m = mixSkidSteer(throttle, turn, 1.0f);
-    w.fl = m.fl * p;  w.rl = m.rl * p;
-    w.fr = m.fr * p;  w.rr = m.rr * p;
+    // the slower side never drops below ARC_INNER_MIN_SPEED, in the direction of travel (bench: weak inside wheels just drag)
+    const float dir = throttle > 0.0f ? 1.0f : -1.0f;
+    const float floorV = dir * clampf(ARC_INNER_MIN_SPEED, 0.0f, 1.0f);
+    float l = m.fl, r = m.fr;
+    if (fabsf(l) < fabsf(r)) l = fabsf(floorV) > fabsf(l) ? floorV : l;
+    else r = fabsf(floorV) > fabsf(r) ? floorV : r;
+    w.fl = w.rl = l * p;
+    w.fr = w.rr = r * p;
   }
   return w;
 }

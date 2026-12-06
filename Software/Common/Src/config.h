@@ -15,7 +15,7 @@
 // Bump this to release. CI (.github/workflows/build-firmware.yml) compiles the
 // sketch and publishes ota/version.txt + ota/firmware.bin when it is NEWER than
 // the version currently in ota/version.txt. Format: MAJOR.MINOR.PATCH
-#define FW_VERSION "0.4.7"
+#define FW_VERSION "0.4.8"
 
 // ---- GitHub repo used for OTA, config, paths and logs (non-secret) ---------
 // Can be overridden at runtime from the setup page.
@@ -117,9 +117,11 @@ constexpr float MOTOR_RAMP_PER_S = 2.5f;   // slew limit (1.0 = full scale); sto
 // one side reversing, or a gentle mixed turn, only jerked the rover and left it stuck. Full scale gives the most torque.
 // 0 goes back to the proportional mix. Needs a battery that can supply the stall current of the motors (up to about 12 A).
 constexpr float MANUAL_POWER = 1.0f;
-// Turn on the spot: the inside wheels run forward at this fraction of MANUAL_POWER. 0 = stopped (sharpest turn, current
-// setting). Try 0.3 if the stopped wheels drag so much that the rover stalls: it turns wider but the inside wheels push.
-constexpr float TURN_INNER_SPEED = 0.0f;
+// Turn on the spot: the inside wheels run forward at this fraction of MANUAL_POWER. 0 = stopped (tightest turn).
+// Bench Dec 2026: 0 gave no sharpness, so raised to 0.5 as an experiment; the inside wheels push instead of dragging.
+constexpr float TURN_INNER_SPEED = 0.5f;
+// Diagonal arcs: the slower side never runs below this fraction of full speed (same direction as the faster side).
+constexpr float ARC_INNER_MIN_SPEED = 0.6f;
 
 // ---- Control loop ---------------------------------------------------------------
 constexpr uint32_t CONTROL_PERIOD_MS = 10;       // 100 Hz: IMU, GPS drain, safety, motors
