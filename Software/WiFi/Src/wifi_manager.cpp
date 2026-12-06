@@ -35,6 +35,7 @@ void deriveAccessCode(const char* salt, const char* macHex12, char* out) {
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <Preferences.h>
+#include <esp_mac.h>
 #include <WiFi.h>
 #include <time.h>
 #include "config.h"
@@ -52,8 +53,10 @@ Preferences& nvs() {
 }
 
 String macHex() {
-  uint8_t m[6];
-  WiFi.macAddress(m);  // reads the factory MAC, works before WiFi.begin()
+  uint8_t m[6] = {0, 0, 0, 0, 0, 0};
+  // The factory MAC straight from the chip's eFuse: valid at any time. WiFi.macAddress() returns garbage until the
+  // WiFi driver is started, which made the id, the setup network name and the access code change during boot.
+  esp_efuse_mac_get_default(m);
   char b[13];
   snprintf(b, sizeof(b), "%02X%02X%02X%02X%02X%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
   return String(b);

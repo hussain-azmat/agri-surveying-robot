@@ -15,8 +15,8 @@ FOLDER
   Test/test_nmea.cpp   laptop unit tests: real reference sentences, bad checksums, garbage, partial lines, UBX frames
 
 HARDWARE
-  GPS TX -> ESP32 GPIO 34 (PIN_GPS_RX, input-only, fine for receive); GPS RX <- GPIO 17 (PIN_GPS_TX, needed to
-  configure the module). 3.3 V logic. The antenna is a ceramic patch on a u.FL cable. Mount it OUTSIDE the steel
+  GPS TX -> ESP32 GPIO 16 (PIN_GPS_RX, the board's "RX2" pin: AS BUILT); GPS RX <- GPIO 17 ("TX2", PIN_GPS_TX, needed to
+  configure the module). 3.3 V logic. (The original plan was GPIO 34; change PIN_GPS_RX if the wire is ever moved.) The antenna is a ceramic patch on a u.FL cable. Mount it OUTSIDE the steel
   chassis, patch facing the sky, ideally on a metal ground plane, cable away from the motor leads and buck converters.
 
 BUILD AND FLASH THE BENCH

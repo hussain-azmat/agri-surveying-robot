@@ -1,5 +1,5 @@
 // =============================================================================
-// GPS bench: runs ONLY the u-blox NEO-6M driver. Use it to check the antenna, the wiring (GPS TX -> GPIO 34,
+// GPS bench: runs ONLY the u-blox NEO-6M driver. Use it to check the antenna, the wiring (GPS TX -> GPIO 16 "RX2",
 // GPS RX <- GPIO 17) and the 5 Hz configuration. Take the rover (or just the GPS) OUTSIDE with a clear sky.
 // Serial monitor at 115200:
 //

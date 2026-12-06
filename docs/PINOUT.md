@@ -8,14 +8,30 @@ The pins live in `Software/Common/Src/config.h`. The build **fails** if two func
 flash, input-only or boot-sensitive pin, or if an IN pin is one of the boot-strapping pins (tests prove it rejects the
 sketch's original clash, see below).
 
+## As built (Nov 2026): this is what the rover's firmware is set up for
+
+Reported from the physical rover, and what `config.h` now matches:
+
+* **Motors:** the L298N **EN jumpers are fitted** and no ESP32 pin goes to any EN. FL is on channel A (IN1/IN2), FR and RL on
+  channel B (IN3/IN4), RR on channel A. The speed PWM therefore goes on the IN pin of the direction of travel
+  (`MOTOR_EN_WIRED = false`). The EN pins in the table below are **not used**, and not driven.
+* **GPS:** the module's TX goes to the board's **`RX2` = GPIO 16** and its RX to **`TX2` = GPIO 17** (wire order from the module:
+  RX-pin wire to TX2, TX-pin wire to RX2, black GND, red VCC). `PIN_GPS_RX` is 16 (it was 34 in the original plan).
+* **Not driven in this mode:** GPIO 13, 23, 4 and 16 as outputs. GPIO 16 is the GPS receive pin.
+* **Known limits of this wiring:** nothing gates the drivers while the chip boots or resets (the IN pins float for ~200 ms,
+  and GPIO 14, FR IN2, pulses at reset), so a wheel may twitch at power-up. **Wheels off the ground until proven.** Fit 10 k
+  pull-downs from each of the 8 IN pins to GND if you want that to stop.
+
+To go back to the design target (EN gated, jumpers removed), see Motors/Readme.txt.
+
 | Function | GPIO | Notes |
 |---|---|---|
-| FL: IN1 / IN2 / EN | 25 / 26 / 13 | same as the sketch |
-| FR: IN1 / IN2 / EN | 27 / 14 / 23 | same as the sketch |
-| RL ("BL" in the sketch): IN1 / IN2 / EN | 32 / 33 / 4 | same as the sketch |
-| RR ("BR" in the sketch): IN1 / IN2 / EN | 18 / 19 / **16** | **EN moved from 21, see below** |
+| FL: IN1 / IN2 / EN | 25 / 26 / 13 | same as the sketch (EN not used as built) |
+| FR: IN1 / IN2 / EN | 27 / 14 / 23 | same as the sketch (EN not used as built) |
+| RL ("BL" in the sketch): IN1 / IN2 / EN | 32 / 33 / 4 | same as the sketch (EN not used as built) |
+| RR ("BR" in the sketch): IN1 / IN2 / EN | 18 / 19 / **16** | **EN moved from 21, see below** (EN not used as built) |
 | MPU6050 SDA / SCL | 21 / 22 | I2C, 400 kHz (every schematic puts it here) |
-| GPS RX (ESP32 receives from GPS TX) | 34 | input-only pin, fine for a receive line |
+| GPS RX (ESP32 receives from GPS TX) | **16** (`RX2`) | as built; the original plan was GPIO 34 |
 | GPS TX (ESP32 sends to GPS RX) | 17 | needed to configure the NEO-6M |
 | Battery sense (ADC1) | 35 | input-only; needs a divider (below) |
 | WiFi-setup button (to GND) | 15 | internal pull-up; hold ~5 s at power-up |
@@ -28,7 +44,7 @@ sketch's original clash, see below).
    `Wire.begin()` takes the pin away from I2C, so the IMU would stop answering after setup (and the sketch's own comment, "GPIO 22 is
    free for MPU6050 SCL", missed that SDA is 21 too). If your wiring is actually different (for example the IMU is not on 21), tell me
    and change `PIN_I2C_SDA` / `PIN_MOTOR_EN` in `config.h`: the build will tell you if the result still clashes.
-2. **GPS**: connect GPS TX to GPIO 34 and GPS RX to GPIO 17 (the sketch has no GPS yet).
+2. **GPS**: as built, GPS TX is on GPIO 16 (`RX2`) and GPS RX on GPIO 17 (`TX2`). (The original plan was GPS TX on GPIO 34.)
 3. **Battery divider** (optional, later): midpoint to GPIO 35.
 
 ## How each L298N module is driven

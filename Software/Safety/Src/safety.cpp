@@ -374,7 +374,7 @@ void controlTask(void*) {
         motorsStop();
       }
     } else if (s.mode == Mode::MANUAL) {
-      motorsDrive(s.cmdThrottle, s.cmdTurn, s.cfg.maxSpeed);
+      motorsDrive(s.cmdThrottle, s.cmdTurn, s.cfg.maxSpeed, PIVOT_MIN_WHEEL);
     } else if (s.mode == Mode::AUTO) {
       motorsDrive(fc.throttle, fc.turn, 1.0f);
     }

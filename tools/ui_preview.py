@@ -22,6 +22,20 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parent.parent
 UI_H = ROOT / "Software" / "Remote" / "Src" / "ui.h"
+CONFIG_H = ROOT / "Software" / "Common" / "Src" / "config.h"
+
+BANNER = ('<div style="position:sticky;top:0;z-index:50;background:#b45309;color:#fff;text-align:center;font:700 13px system-ui;'
+          'padding:5px">SIMULATED ROVER (tools/ui_preview.py): the numbers are fake, this is not a real rover</div>')
+
+
+def fw_version(config_h=CONFIG_H):
+    m = re.search(r'#define\s+FW_VERSION\s+"([^"]+)"', config_h.read_text(encoding="utf-8"))
+    return m.group(1) if m else "?"
+
+
+def with_banner(html):
+    """Every page served by the simulator carries a bar saying so, so it can never be mistaken for a real rover."""
+    return html.replace("<body>", "<body>" + BANNER, 1)
 
 
 def extract_page(name="UI_CONTROL_HTML", ui_h=UI_H):
@@ -81,7 +95,7 @@ class SimRover:
             v = self.step()
             now = time.time()
             return {
-                "id": "rover-SIM001", "ver": "0.3.0", "net": "ONLINE", "ip": "192.168.1.50", "host": "rover-sim001.local",
+                "id": "rover-SIM001", "ver": fw_version(), "net": "ONLINE", "ip": "192.168.1.50", "host": "rover-sim001.local",
                 "clock": True, "mode": self.mode, "reason": self.reason, "linkMs": int((now - self.last_drive) * 1000),
                 "up": int(now - self.t0), "heap": 181234, "cap": 1.0, "rssi": -58,
                 "gps": {"ok": True, "fix": True, "q": 1, "sats": 9, "hdop": 1.1, "lat": round(self.lat, 7),
@@ -102,6 +116,8 @@ class SimRover:
     def act(self, path, args):
         with self.lock:
             now = time.time()
+            if path == "ping":  # the firmware answers this without an access code
+                return {"ok": True, "id": "rover-SIM001"}
             if path == "arm":
                 if self.mode != "DISARMED":
                     return {"ok": False, "msg": "not armed: already armed"}
@@ -166,7 +182,7 @@ def make_handler(rover, page):
             u = urlparse(self.path)
             args = {k: v[0] for k, v in parse_qs(u.query).items()}
             if u.path == "/" and method == "GET":
-                return self.send(200, page(), "text/html; charset=utf-8")
+                return self.send(200, with_banner(page()), "text/html; charset=utf-8")
             if u.path == "/__drives":
                 return self.send(200, json.dumps(rover.drives))
             if not u.path.startswith("/api/"):

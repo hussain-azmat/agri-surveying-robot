@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bump_version  # noqa: E402
 import consolidate_logs  # noqa: E402
 import publish_ota  # noqa: E402
+import check_image  # noqa: E402
+import check_rover  # noqa: E402
 import ui_preview  # noqa: E402
 
 HEADER = "utc,uptime_ms,fix_n,fix_age_ms,gps_time,lat,lon,alt_m,fix,sats,hdop,speed_mps,course_deg,yaw_deg,pitch_deg,roll_deg,accel_x,accel_y,accel_z,gyro_x,gyro_y,gyro_z,gyro_peak,drift_deg,straight_s,mode,throttle,turn,batt_v,xte_m,wp,event"
@@ -213,18 +215,30 @@ class PinChecks(unittest.TestCase):
         ok, err = self.compiles()
         self.assertTrue(ok, err)
 
+    @staticmethod
+    def en_wired(text, en="{13, 23, 4, 16}"):
+        # The EN pins are only checked in the EN-wired design (as built: jumpers fitted, MOTOR_EN_WIRED false). Switch it on,
+        # and move the GPS RX off GPIO 16 so that the only thing under test is the EN list.
+        return (text.replace("MOTOR_EN_WIRED = false", "MOTOR_EN_WIRED = true")
+                    .replace("PIN_GPS_RX = 16", "PIN_GPS_RX = 34")
+                    .replace("{13, 23, 4, 16}", en))
+
+    def test_the_target_en_wired_pin_map_is_valid(self):
+        ok, err = self.compiles(lambda t: self.en_wired(t))
+        self.assertTrue(ok, err)
+
     def test_the_original_sketch_clash_is_rejected(self):
         # The Oct-10 sketch used GPIO 21 for BR_EN, which is also the IMU's I2C SDA.
-        ok, err = self.compiles(lambda t: t.replace("{13, 23, 4, 16}", "{13, 23, 4, 21}"))
+        ok, err = self.compiles(lambda t: self.en_wired(t, "{13, 23, 4, 21}"))
         self.assertFalse(ok)
         self.assertIn("share one GPIO", err)
 
     def test_a_flash_pin_or_boot_pin_for_enable_is_rejected(self):
-        ok, _ = self.compiles(lambda t: t.replace("{13, 23, 4, 16}", "{13, 23, 4, 9}"))   # flash pin
+        ok, _ = self.compiles(lambda t: self.en_wired(t, "{13, 23, 4, 9}"))   # flash pin
         self.assertFalse(ok)
-        ok, _ = self.compiles(lambda t: t.replace("{13, 23, 4, 16}", "{13, 23, 4, 12}"))  # boot-strap pin
+        ok, _ = self.compiles(lambda t: self.en_wired(t, "{13, 23, 4, 12}"))  # boot-strap pin
         self.assertFalse(ok)
-        ok, _ = self.compiles(lambda t: t.replace("{13, 23, 4, 16}", "{13, 23, 4, 36}"))  # input-only
+        ok, _ = self.compiles(lambda t: self.en_wired(t, "{13, 23, 4, 36}"))  # input-only
         self.assertFalse(ok)
 
 
@@ -289,6 +303,133 @@ class SimulatedRover(unittest.TestCase):
         for k in ("id", "ver", "net", "ip", "host", "clock", "mode", "reason", "up", "heap", "cap", "rssi", "gps", "imu",
                   "follow", "rec", "recN", "path", "log", "ota", "wheels"):
             self.assertIn(k, s)
+
+
+class ImageCheck(unittest.TestCase):
+    """tools/check_image.py must accept our firmware, reject anything else, and notice a layout that would not boot."""
+
+    @staticmethod
+    def fake_app(version="0.4.0", size=2000):
+        app = bytearray(size)
+        app[0] = 0xE9
+        app[1] = 5
+        app[32:36] = (0xABCD5432).to_bytes(4, "little")
+        text = f"agri rover firmware v{version} starting".encode()
+        app[200:200 + len(text)] = text
+        return bytes(app)
+
+    @staticmethod
+    def fake_merged(app, table=None):
+        import struct
+        want = check_image.parse_csv(check_image.PARTITIONS_CSV)
+        blob = bytearray(0x10000) + bytearray(app)
+        blob[0x1000] = 0xE9
+        for k, (name, (off, size)) in enumerate(want.items()):
+            if table and name in table:
+                off, size = table[name]
+            ent = b"\xaa\x50" + struct.pack("<BBII", 1, 0, off, size) + name.encode().ljust(16, bytes([0])) + bytes(4)
+            blob[0x8000 + 32 * k: 0x8000 + 32 * k + 32] = ent
+        blob[0x10000:0x10000 + len(app)] = app
+        return bytes(blob)
+
+    def run_check(self, data, manifest=None):
+        import contextlib
+        import io
+        d = Path(tempfile.mkdtemp())
+        (d / "image.bin").write_bytes(data)
+        argv = [str(d / "image.bin")]
+        if manifest is not None:
+            (d / "version.txt").write_text(manifest)
+            argv += ["--manifest", str(d / "version.txt")]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = check_image.main(argv)
+        return code, out.getvalue()
+
+    def test_our_app_image_passes_with_a_matching_manifest(self):
+        app = self.fake_app()
+        manifest = f"version=0.4.0\nmd5={hashlib.md5(app).hexdigest()}\nsize={len(app)}\n"
+        code, out = self.run_check(app, manifest)
+        self.assertEqual(code, 0, out)
+        self.assertIn("version 0.4.0", out)
+
+    def test_a_manifest_that_does_not_match_is_caught(self):
+        app = self.fake_app()
+        code, out = self.run_check(app, "version=0.4.0\nmd5=" + "0" * 32 + "\nsize=1\n")
+        self.assertEqual(code, 1)
+        self.assertIn("MD5", out)
+
+    def test_someone_elses_firmware_or_junk_is_rejected(self):
+        code, out = self.run_check(bytes(2000))
+        self.assertEqual(code, 1)
+        other = bytearray(self.fake_app())
+        other[200:260] = bytes(60)  # a valid ESP32 image without our version string
+        code, out = self.run_check(bytes(other))
+        self.assertEqual(code, 1)
+        self.assertIn("NOT our firmware", out)
+
+    def test_a_merged_image_with_the_right_layout_passes(self):
+        code, out = self.run_check(self.fake_merged(self.fake_app()))
+        self.assertEqual(code, 0, out)
+        self.assertIn("partition table matches", out)
+
+    def test_a_merged_image_with_a_moved_partition_fails(self):
+        code, out = self.run_check(self.fake_merged(self.fake_app(), table={"app1": (0x200000, 0x180000)}))
+        self.assertEqual(code, 1)
+        self.assertIn("app1", out)
+
+
+class RoverCheck(unittest.TestCase):
+    """tools/check_rover.py against the simulated rover (ours) and against another program's web page (not ours)."""
+
+    @staticmethod
+    def serve(handler_factory):
+        import http.server
+        import threading
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler_factory)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        return srv, f"127.0.0.1:{srv.server_address[1]}"
+
+    def test_our_firmware_is_recognised_with_its_version(self):
+        srv, host = self.serve(ui_preview.make_handler(ui_preview.SimRover(), ui_preview.extract_page))
+        try:
+            ok, lines = check_rover.check(host, expect=ui_preview.fw_version())
+            self.assertTrue(ok, lines)
+            self.assertIn("OUR FIRMWARE", lines[0])
+            ok, lines = check_rover.check(host, expect="9.9.9")
+            self.assertFalse(ok)
+            self.assertTrue(any("VERSION MISMATCH" in l for l in lines))
+        finally:
+            srv.shutdown()
+
+    def test_another_programs_page_is_reported_as_not_ours(self):
+        import http.server
+
+        class Other(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                body = b"<html><head><title>Agri Survey Robot</title></head><body>Status: ARMED (MAX SPEED)</body></html>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        srv, host = self.serve(Other)
+        try:
+            ok, lines = check_rover.check(host)
+            self.assertFalse(ok)
+            self.assertIn("NOT OUR FIRMWARE", lines[0])
+            self.assertTrue(any("Agri Survey Robot" in l for l in lines))
+        finally:
+            srv.shutdown()
+
+    def test_nothing_listening_is_reported_not_crashed(self):
+        ok, lines = check_rover.check("127.0.0.1:9", timeout=1.0)
+        self.assertFalse(ok)
+        self.assertIn("NO ANSWER", lines[0])
 
 
 if __name__ == "__main__":

@@ -39,6 +39,36 @@ inline WheelSpeeds mixSkidSteer(float throttle, float turn, float limit = 1.0f) 
   return w;
 }
 
+// Spin on the spot (manual driving). Turning a four-wheel skid-steer rover in place scrubs all four wheels sideways, which
+// needs far more torque than driving straight. A small turn command (throttle near 0, turn at least 0.3) would only make
+// the motors hum and the rover would "jerk and stay stuck". For such a pivot every wheel gets at least `pivotFloor`
+// (0..1) of full scale, left and right in opposite directions. Everything else is the normal mix.
+inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, float pivotFloor) {
+  WheelSpeeds w = mixSkidSteer(throttle, turn, limit);
+  if (!isfinite(throttle) || !isfinite(turn) || !isfinite(limit) || !isfinite(pivotFloor)) return w;
+  if (limit <= 0.0f || pivotFloor <= 0.0f) return w;
+  if (fabsf(throttle) >= 0.1f || fabsf(turn) < 0.3f) return w;
+  const float mag = clampf(fmaxf(fabsf(w.fl), pivotFloor), 0.0f, 1.0f);
+  const float sign = turn > 0.0f ? 1.0f : -1.0f;  // positive turn = clockwise: left side forward
+  w.fl = w.rl = sign * mag;
+  w.fr = w.rr = -sign * mag;
+  return w;
+}
+
+// PWM on the IN pins, for L298N modules whose EN jumper is fitted (EN always high; MOTOR_EN_WIRED false in config.h).
+// The wheel runs while exactly ONE IN pin carries the duty and the other is LOW; both LOW is a stop. dir: +1 forward,
+// -1 reverse, 0 stop.
+struct InDuty {
+  uint32_t in1 = 0, in2 = 0;
+};
+
+inline InDuty inPwmDuties(int8_t dir, uint32_t duty) {
+  InDuty d;
+  if (dir > 0) d.in1 = duty;
+  else if (dir < 0) d.in2 = duty;
+  return d;
+}
+
 #ifdef ARDUINO
 #include <Arduino.h>
 
@@ -55,7 +85,8 @@ void motorsBegin();
 
 // Skid-steer drive: throttle and turn in [-1, 1] (turn > 0 = clockwise/right), scaled by `limit`.
 // Takes effect through the slew limiter in motorsUpdate().
-void motorsDrive(float throttle, float turn, float limit = 1.0f);
+// `pivotFloor` > 0 (manual driving) gives a spin on the spot at least that wheel speed (see mixSkidSteerManual).
+void motorsDrive(float throttle, float turn, float limit = 1.0f, float pivotFloor = 0.0f);
 // Direct per-wheel targets in [-1, 1] (FL, FR, RL, RR). Used by drive and by the bench test.
 void motorsSetWheels(const float target[W_COUNT]);
 // Immediate stop: targets AND outputs go to zero this instant (no ramp).

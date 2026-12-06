@@ -22,7 +22,7 @@ full firmware.
 | 9 | Path | full firmware, outdoors, last | | | |
 
 ## 1. Motors (wheels off the ground)
-- [ ] EN jumpers removed, 10 k pull-downs on the 4 EN pins, RR enable wire moved to GPIO 16
+- [ ] As built: EN jumpers fitted (speed PWM on the IN pins), no wire on GPIO 21 except the IMU SDA. (Target design: jumpers removed, 10 k pull-downs on the 4 EN pins, EN wires on 13/23/4/16)
 - [ ] 10 resets with the monitor open: no wheel twitches
 - [ ] Keys 1-4 turn FL, FR, RL, RR **forward** for ~1 s, then stop by themselves
 - [ ] Keys 5-8 turn the same wheels **backward**

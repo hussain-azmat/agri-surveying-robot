@@ -15,7 +15,7 @@
 // Bump this to release. CI (.github/workflows/build-firmware.yml) compiles the
 // sketch and publishes ota/version.txt + ota/firmware.bin when it is NEWER than
 // the version currently in ota/version.txt. Format: MAJOR.MINOR.PATCH
-#define FW_VERSION "0.4.0"
+#define FW_VERSION "0.4.4"
 
 // ---- GitHub repo used for OTA, config, paths and logs (non-secret) ---------
 // Can be overridden at runtime from the setup page.
@@ -44,9 +44,15 @@ enum Wheel : uint8_t { W_FL = 0, W_FR = 1, W_RL = 2, W_RR = 3, W_COUNT = 4 };
 //                                        FL  FR  RL  RR
 constexpr int PIN_MOTOR_IN1[W_COUNT] = {25, 27, 32, 18};
 constexpr int PIN_MOTOR_IN2[W_COUNT] = {26, 14, 33, 19};
-constexpr int PIN_MOTOR_EN[W_COUNT] = {13, 23, 4, 16};   // PWM speed. The enable gate: fit pull-downs here
+// How the speed PWM reaches the L298N. AS BUILT (Nov 2026): the EN jumpers are FITTED and no ESP32 pin goes to EN, so
+// MOTOR_EN_WIRED is false and the PWM is put on the IN pin of the direction of travel (the other IN stays LOW).
+// Set it true after rewiring (jumpers removed, EN wires to the pins below, 10 k pull-downs on EN): then EN carries the
+// PWM and doubles as the "motors off at boot" gate. While it is false the EN pins below are not touched at all.
+constexpr bool MOTOR_EN_WIRED = false;
+constexpr int PIN_MOTOR_EN[W_COUNT] = {13, 23, 4, 16};   // used only if MOTOR_EN_WIRED; fit pull-downs here
 // Flip a wheel's direction here if it spins backwards on the bench (or swap its motor wires).
-constexpr bool WHEEL_INVERT[W_COUNT] = {false, false, false, false};
+// As built (bench test Dec 2026, wheels off the ground): with a forward command the front wheels turned backward, so FL and FR are inverted.
+constexpr bool WHEEL_INVERT[W_COUNT] = {true, true, false, false};
 // Per-wheel speed trim (1.0 = nominal). Use to even out motors that differ slightly.
 constexpr float WHEEL_TRIM[W_COUNT] = {1.0f, 1.0f, 1.0f, 1.0f};
 
@@ -57,7 +63,7 @@ constexpr float WHEEL_TRIM[W_COUNT] = {1.0f, 1.0f, 1.0f, 1.0f};
 // {"status":"ERROR","message":"..."}. See docs/PINOUT.md, "Confirm the IMU pins".
 constexpr int PIN_I2C_SDA = 21;      // MPU6050 data line
 constexpr int PIN_I2C_SCL = 22;      // MPU6050 clock line
-constexpr int PIN_GPS_RX = 34;       // ESP32 RX  <- GPS TX. GPIO34 is input-only, which is all a receive pin needs
+constexpr int PIN_GPS_RX = 16;       // ESP32 RX  <- GPS TX. AS BUILT: the board's "RX2" pin (UART2's default receive pin)
 constexpr int PIN_GPS_TX = 17;       // ESP32 TX  -> GPS RX (used to configure the NEO-6M)
 constexpr int PIN_BATT_ADC = 35;     // ADC1 (input only): battery through a voltage divider
 constexpr int PIN_SETUP_BTN = 15;    // to GND; hold ~5 s at boot to re-enter WiFi setup
@@ -72,7 +78,7 @@ constexpr bool inPinOk(int p) { return pinCanOutput(p) && (!pinBootSensitive(p) 
 constexpr bool motorPinsOk() {
   for (int i = 0; i < W_COUNT; i++) {
     // EN is the gate that keeps a driver off while the chip boots, so it must be a quiet pin.
-    if (!pinCanOutput(PIN_MOTOR_EN[i]) || pinBootSensitive(PIN_MOTOR_EN[i])) return false;
+    if (MOTOR_EN_WIRED && (!pinCanOutput(PIN_MOTOR_EN[i]) || pinBootSensitive(PIN_MOTOR_EN[i]))) return false;
     if (!inPinOk(PIN_MOTOR_IN1[i]) || !inPinOk(PIN_MOTOR_IN2[i])) return false;
   }
   return true;
@@ -83,7 +89,7 @@ constexpr bool allPinsUnique() {
   for (int i = 0; i < W_COUNT; i++) {
     all[n++] = PIN_MOTOR_IN1[i];
     all[n++] = PIN_MOTOR_IN2[i];
-    all[n++] = PIN_MOTOR_EN[i];
+    all[n++] = MOTOR_EN_WIRED ? PIN_MOTOR_EN[i] : -1 - i;  // unwired EN pins are never driven: give them unique dummies
   }
   all[n++] = PIN_I2C_SDA;
   all[n++] = PIN_I2C_SCL;
@@ -106,6 +112,9 @@ constexpr uint32_t MOTOR_PWM_HZ = 10000;
 constexpr uint8_t MOTOR_PWM_BITS = 10;
 constexpr float MOTOR_MIN_DUTY = 0.18f;    // below this the GA25-370 will not turn; BENCH-CALIBRATE
 constexpr float MOTOR_RAMP_PER_S = 2.5f;   // slew limit (1.0 = full scale); stop is always immediate
+// Manual spin on the spot: every wheel gets at least this speed (bench finding Dec 2026: the normal 0.48 command, about
+// 57% duty, only jerked the rover and left it stuck, because a pivot scrubs all four wheels). 0 disables it.
+constexpr float PIVOT_MIN_WHEEL = 0.75f;
 
 // ---- Control loop ---------------------------------------------------------------
 constexpr uint32_t CONTROL_PERIOD_MS = 10;       // 100 Hz: IMU, GPS drain, safety, motors

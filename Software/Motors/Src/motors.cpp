@@ -7,14 +7,17 @@
 #error "This firmware needs the arduino-esp32 core 3.x (LEDC pin-based API). Tested with 3.1.3."
 #endif
 
-// Each wheel is one L298N channel: IN1/IN2 pick the direction, EN carries the PWM. The L298N only
-// drives its motor while EN is high, so EN is the safety gate: it is forced low first at boot, it is
-// dropped to zero BEFORE any direction change, and it is the first thing a stop clears.
+// Each wheel is one L298N channel. Two ways to wire it, chosen by MOTOR_EN_WIRED in config.h:
+//  * true : IN1/IN2 pick the direction and EN carries the PWM. The L298N only drives its motor while EN is high, so
+//    EN is the safety gate: forced low first at boot, dropped to zero BEFORE any direction change, cleared first on stop.
+//  * false (as built): the EN jumper is fitted, so EN is always high and the PWM goes on the IN pin of the direction of
+//    travel while the other IN stays LOW. Both LOW stops the wheel. Nothing gates the driver in this mode, so the IN pins
+//    are forced LOW first thing at boot and the wheels must be off the ground until the stop behaviour is proven.
 
 namespace {
 float g_target[W_COUNT] = {0, 0, 0, 0};   // requested speed per wheel, -1..1
 float g_applied[W_COUNT] = {0, 0, 0, 0};  // what the pins currently output (after slew limiting)
-int8_t g_dir[W_COUNT] = {0, 0, 0, 0};     // direction currently set on IN1/IN2: -1, 0, +1
+int8_t g_dir[W_COUNT] = {0, 0, 0, 0};     // direction currently driven: -1, 0, +1
 bool g_ready = false;
 
 constexpr uint32_t kMaxDuty = (1u << MOTOR_PWM_BITS) - 1;
@@ -27,10 +30,24 @@ uint32_t speedToDuty(float speedAbs) {
   return (uint32_t)(d * kMaxDuty + 0.5f);
 }
 
+// EN-wired mode: the IN pins are plain GPIOs.
 void setDirection(int w, int8_t dir) {
   digitalWrite(PIN_MOTOR_IN1[w], dir > 0 ? HIGH : LOW);
   digitalWrite(PIN_MOTOR_IN2[w], dir < 0 ? HIGH : LOW);
   g_dir[w] = dir;
+}
+
+// Jumpered-EN mode: both IN pins are PWM outputs.
+void writeIn(int w, int8_t dir, uint32_t duty) {
+  const InDuty d = inPwmDuties(dir, duty);
+  // the pin that is going quiet is written first, so both are never high together
+  if (dir > 0) {
+    ledcWrite(PIN_MOTOR_IN2[w], d.in2);
+    ledcWrite(PIN_MOTOR_IN1[w], d.in1);
+  } else {
+    ledcWrite(PIN_MOTOR_IN1[w], d.in1);
+    ledcWrite(PIN_MOTOR_IN2[w], d.in2);
+  }
 }
 
 void writeWheel(int w, float speed) {
@@ -38,6 +55,11 @@ void writeWheel(int w, float speed) {
   if (WHEEL_INVERT[w]) speed = -speed;
   const uint32_t duty = speedToDuty(fabsf(speed));
   const int8_t dir = duty == 0 ? 0 : (speed >= 0 ? 1 : -1);
+  if (!MOTOR_EN_WIRED) {
+    writeIn(w, dir, duty);
+    g_dir[w] = dir;
+    return;
+  }
   if (dir == 0) {
     ledcWrite(PIN_MOTOR_EN[w], 0);  // gate first ...
     setDirection(w, 0);             // ... then release the direction pins
@@ -52,10 +74,12 @@ void writeWheel(int w, float speed) {
 }  // namespace
 
 void motorsBegin() {
-  // Step 1: plain GPIO, LOW, ENABLE LINES FIRST. This is the "motors off at boot" guarantee.
-  for (int w = 0; w < W_COUNT; w++) {
-    pinMode(PIN_MOTOR_EN[w], OUTPUT);
-    digitalWrite(PIN_MOTOR_EN[w], LOW);
+  // Step 1: plain GPIO, LOW, ENABLE LINES FIRST (when they are wired). This is the "motors off at boot" guarantee.
+  if (MOTOR_EN_WIRED) {
+    for (int w = 0; w < W_COUNT; w++) {
+      pinMode(PIN_MOTOR_EN[w], OUTPUT);
+      digitalWrite(PIN_MOTOR_EN[w], LOW);
+    }
   }
   for (int w = 0; w < W_COUNT; w++) {
     pinMode(PIN_MOTOR_IN1[w], OUTPUT);
@@ -63,10 +87,17 @@ void motorsBegin() {
     pinMode(PIN_MOTOR_IN2[w], OUTPUT);
     digitalWrite(PIN_MOTOR_IN2[w], LOW);
   }
-  // Step 2: hand the EN pins to the PWM peripheral, starting at duty 0.
+  // Step 2: hand the PWM pins to the peripheral, starting at duty 0 (EN pins, or the IN pins when EN is jumpered).
   for (int w = 0; w < W_COUNT; w++) {
-    ledcAttach(PIN_MOTOR_EN[w], MOTOR_PWM_HZ, MOTOR_PWM_BITS);
-    ledcWrite(PIN_MOTOR_EN[w], 0);
+    if (MOTOR_EN_WIRED) {
+      ledcAttach(PIN_MOTOR_EN[w], MOTOR_PWM_HZ, MOTOR_PWM_BITS);
+      ledcWrite(PIN_MOTOR_EN[w], 0);
+    } else {
+      ledcAttach(PIN_MOTOR_IN1[w], MOTOR_PWM_HZ, MOTOR_PWM_BITS);
+      ledcWrite(PIN_MOTOR_IN1[w], 0);
+      ledcAttach(PIN_MOTOR_IN2[w], MOTOR_PWM_HZ, MOTOR_PWM_BITS);
+      ledcWrite(PIN_MOTOR_IN2[w], 0);
+    }
   }
   g_ready = true;
   motorsStop();
@@ -80,8 +111,8 @@ void motorsSetWheels(const float target[W_COUNT]) {
   }
 }
 
-void motorsDrive(float throttle, float turn, float limit) {
-  const WheelSpeeds s = mixSkidSteer(throttle, turn, limit);
+void motorsDrive(float throttle, float turn, float limit, float pivotFloor) {
+  const WheelSpeeds s = mixSkidSteerManual(throttle, turn, limit, pivotFloor);
   const float t[W_COUNT] = {s.fl, s.fr, s.rl, s.rr};
   motorsSetWheels(t);
 }

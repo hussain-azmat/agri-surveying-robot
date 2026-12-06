@@ -86,8 +86,9 @@ failsafe rules, version logic...), so it is unit-tested on a laptop; the part un
 
 ## First-time setup
 
-1. **Wire it** per [docs/PINOUT.md](docs/PINOUT.md). It follows your running sketch, with **one wiring change**: the RR
-   enable line moves from GPIO 21 (the IMU's I2C data pin) to GPIO 16. Remove the L298N EN jumpers and fit pull-downs on the 4 EN pins.
+1. **Wire it** per [docs/PINOUT.md](docs/PINOUT.md) ("As built"): L298N EN jumpers fitted (the firmware puts the speed PWM on the IN pins),
+   GPS TX on GPIO 16 (`RX2`) and RX on GPIO 17 (`TX2`), and **nothing on GPIO 21 except the IMU's I2C data wire**. The design target
+   (jumpers removed, EN wires on 13/23/4/16 with pull-downs, `MOTOR_EN_WIRED = true`) is described in PINOUT.md and Software/Motors/Readme.txt.
 2. **Build and flash by USB once** (Arduino IDE 2 or arduino-cli, ESP32 core 3.1.x, ArduinoJson 7). Board
    "ESP32 Dev Module". The sketch carries its own `partitions.csv` (two OTA slots), which the IDE picks up
    automatically. Run `python tools/stage_sketch.py` first: it gathers the per-function folders into one Arduino sketch
@@ -212,6 +213,7 @@ measurements to take at each stage.
 ## Contributing
 
 * `./tools/test_host.sh` (or `tools\test_host.ps1` on Windows) runs the unit tests of every function (`Software/*/Test`); no hardware needed.
+* `python tools/check_image.py <image>` checks a firmware file before it is flashed; `python tools/check_rover.py` says whether what answers on the rover's WiFi is our firmware, and which version.
 * `python tools/ui_preview.py` serves the control page against a simulated rover (open http://localhost:8765): edit `Software/Remote/Src/ui.h`, reload, no hardware needed.
 * `python tools/build_benches.py` compiles every bench sketch and refreshes each `Software/<Function>/Bin/*.bin`.
 * `python -m unittest tools.test_tools` runs the tooling tests.

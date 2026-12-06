@@ -3,6 +3,7 @@
 #ifdef ARDUINO
 #include <ArduinoJson.h>
 #include <WiFi.h>
+#include <esp_system.h>
 #include "config.h"
 #include "github_log.h"
 #include "imu.h"
@@ -68,6 +69,11 @@ String statusJson() {
   d["linkMs"] = (uint32_t)(millis() - s.lastCmdMs);
   d["up"] = (uint32_t)(millis() / 1000);          // seconds since boot (control page, System card)
   d["heap"] = (uint32_t)ESP.getFreeHeap();
+  {  // why the last reboot happened: "BROWNOUT" while driving = the supply sags when the motors start
+    static const char* const kRst[] = {"UNKNOWN", "POWERON", "EXT", "SW", "PANIC", "INT_WDT", "TASK_WDT", "WDT", "DEEPSLEEP", "BROWNOUT", "SDIO"};
+    const unsigned r = (unsigned)esp_reset_reason();
+    d["rst"] = r < sizeof(kRst) / sizeof(kRst[0]) ? kRst[r] : "OTHER";
+  }
   d["cap"] = serialized(String(s.cfg.maxSpeed, 2));  // the rover's own manual speed cap (page sliders stay below it)
   if (WiFi.status() == WL_CONNECTED) d["rssi"] = WiFi.RSSI();
 

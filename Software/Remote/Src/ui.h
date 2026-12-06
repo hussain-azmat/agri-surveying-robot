@@ -307,9 +307,11 @@ function lift(src){delete held[src];paint()}
 function releaseAll(){for(const k in held)delete held[k];stick={x:0,y:0};puck(0,0);paint()}
 function dirs(){const u=new Set();for(const k in held)held[k].forEach(x=>u.add(x));return u}
 function compute(){const sc=spd/100;
- if(ctl==='joy'){const dz=0.12,f=v=>Math.abs(v)<dz?0:v;return {t:-f(stick.y)*sc,s:f(stick.x)*Math.max(sc,.4)}}
+ // Reversing: steer like a car, so the arrow is where the rover goes. Back-left must swing the tail left, which needs the
+ // opposite wheel mix to forward-left. (Spinning on the spot, throttle 0, is not flipped.)
+ if(ctl==='joy'){const dz=0.12,f=v=>Math.abs(v)<dz?0:v;const t=-f(stick.y)*sc;let s=f(stick.x)*Math.max(sc,.4);if(t<0)s=-s;return {t:t,s:s}}
  const u=dirs();let t=(u.has('f')?1:0)-(u.has('b')?1:0),s=(u.has('r')?1:0)-(u.has('l')?1:0);
- if(t&&s)s*=.55;return {t:t*sc,s:s*Math.max(sc,.4)}}
+ if(t&&s)s*=.55;if(t<0)s=-s;return {t:t*sc,s:s*Math.max(sc,.4)}}
 function paint(){const u=dirs();document.querySelectorAll('#dpad [data-d]').forEach(b=>{const need=TOK[b.dataset.d];  // lit only when it matches the whole pressed combination
   b.classList.toggle('on',u.size===need.length&&need.every(x=>u.has(x)))})}
 document.querySelectorAll('#dpad [data-d]').forEach(b=>{const id='b'+b.dataset.d;

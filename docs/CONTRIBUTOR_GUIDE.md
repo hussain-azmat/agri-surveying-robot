@@ -98,6 +98,13 @@ This creates `build\stage\agri_rover\` (a copy; **edit the files in `Software\`,
 Click the **Upload** arrow (→). Wait for `Hard resetting via RTS pin...`. (If it stays on `Connecting.....`, hold BOOT.)
 The compile prints "Sketch uses ... bytes (83%)".
 
+### 2.0 Prove what you are about to flash, and what is running afterwards
+* **Before flashing**, check the file: `python tools/check_image.py agri_rover.ino.merged.bin` (or `ota/firmware.bin --manifest ota/version.txt`).
+  It must say `our firmware, version 0.4.0` and `every check passed`. It reads the file only.
+* **After flashing**, join the rover's WiFi (`RoverSetup-xxxx`) and run `python tools/check_rover.py` (default address 192.168.4.1).
+  It prints `OUR FIRMWARE`, the id and version, and the state of the GPS, IMU and log: or `NOT OUR FIRMWARE` with the title of
+  the page that is answering. **Send the whole output with any report**: it settles which program is on the rover.
+
 ### 2.4 Check it works
 1. *Tools → Serial Monitor*, set the speed to **115200**, press the board's **EN/RST** button. You should see lines of JSON, for example:
    - `{"status":"INFO","message":"agri rover firmware v0.4.0 starting"}`
