@@ -43,13 +43,18 @@ inline WheelSpeeds mixSkidSteer(float throttle, float turn, float limit = 1.0f) 
 // needs far more torque than driving straight. A small turn command (throttle near 0, turn at least 0.3) would only make
 // the motors hum and the rover would "jerk and stay stuck". For such a pivot every wheel gets at least `pivotFloor`
 // (0..1) of full scale, left and right in opposite directions. Everything else is the normal mix.
+// A turn where one side must reverse against the other (counter-rotation) is a spin as well: a joystick pushed past about
+// 45 degrees from straight ahead does this. On the bench (Dec 2026) the rover drove fine while both sides went forward and
+// stalled as soon as one side had to reverse at low speed, so that case is turned into a full spin as well.
 inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, float pivotFloor) {
   WheelSpeeds w = mixSkidSteer(throttle, turn, limit);
   if (!isfinite(throttle) || !isfinite(turn) || !isfinite(limit) || !isfinite(pivotFloor)) return w;
   if (limit <= 0.0f || pivotFloor <= 0.0f) return w;
-  if (fabsf(throttle) >= 0.1f || fabsf(turn) < 0.3f) return w;
-  const float mag = clampf(fmaxf(fabsf(w.fl), pivotFloor), 0.0f, 1.0f);
-  const float sign = turn > 0.0f ? 1.0f : -1.0f;  // positive turn = clockwise: left side forward
+  if (fabsf(turn) < 0.3f) return w;
+  const bool counterRotating = w.fl * w.fr < 0.0f && fabsf(w.fl) > 0.05f && fabsf(w.fr) > 0.05f;
+  if (fabsf(throttle) >= 0.1f && !counterRotating) return w;
+  const float mag = clampf(fmaxf(fmaxf(fabsf(w.fl), fabsf(w.fr)), pivotFloor), 0.0f, 1.0f);
+  const float sign = (counterRotating ? w.fl : turn) > 0.0f ? 1.0f : -1.0f;  // left side forward = clockwise
   w.fl = w.rl = sign * mag;
   w.fr = w.rr = -sign * mag;
   return w;

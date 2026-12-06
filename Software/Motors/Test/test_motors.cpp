@@ -47,6 +47,23 @@ TEST(pivot_floor_leaves_driving_and_gentle_turns_alone) {
   CHECK(z.fl == 0.0f && z.fr == 0.0f);
 }
 
+TEST(counter_rotating_turn_becomes_a_full_spin) {
+  // joystick about 60 degrees from straight ahead, clockwise: left forward, right reversing slowly
+  WheelSpeeds a = mixSkidSteerManual(0.3f, 0.6f, 0.8f, 0.75f);
+  CHECK_NEAR(a.fl, 0.75, 1e-6);
+  CHECK_NEAR(a.rr, -0.75, 1e-6);
+  WheelSpeeds b = mixSkidSteerManual(0.3f, -0.6f, 0.8f, 0.75f);  // the same, anticlockwise
+  CHECK_NEAR(b.fl, -0.75, 1e-6);
+  CHECK_NEAR(b.fr, 0.75, 1e-6);
+  WheelSpeeds c = mixSkidSteerManual(-0.3f, 0.6f, 0.8f, 1.0f);  // reversing with a sharp turn: still a spin at the floor
+  CHECK(c.fl * c.fr < 0.0f);
+  CHECK_NEAR(fabsf(c.fl), 1.0, 1e-6);
+  // both sides forward (a normal arc, inside 45 degrees): untouched
+  WheelSpeeds d = mixSkidSteerManual(0.6f, 0.35f, 0.8f, 0.75f);
+  WheelSpeeds e = mixSkidSteer(0.6f, 0.35f, 0.8f);
+  CHECK(d.fl == e.fl && d.fr == e.fr);
+}
+
 TEST(pivot_floor_never_exceeds_full_scale_or_trusts_garbage) {
   WheelSpeeds h = mixSkidSteerManual(0.0f, 1.0f, 1.0f, 5.0f);
   CHECK(fabsf(h.fl) <= 1.0f && fabsf(h.fr) <= 1.0f);
