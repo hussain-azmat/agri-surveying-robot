@@ -24,52 +24,44 @@ TEST(mixer_normalises_instead_of_clipping_one_side) {
   CHECK_NEAR(q.fr / q.fl, 0.3 / 1.5, 1e-5);
 }
 
-TEST(pivot_floor_lifts_a_weak_spin_on_the_spot) {
-  WheelSpeeds p = mixSkidSteerManual(0.0f, 0.6f, 0.8f, 0.75f);  // 0.6*0.8 = 0.48 would only hum
-  CHECK_NEAR(p.fl, 0.75, 1e-6);
-  CHECK_NEAR(p.rl, 0.75, 1e-6);
-  CHECK_NEAR(p.fr, -0.75, 1e-6);
-  CHECK_NEAR(p.rr, -0.75, 1e-6);
-  WheelSpeeds q = mixSkidSteerManual(0.0f, -0.4f, 0.8f, 0.75f);  // anticlockwise: left side backward
-  CHECK(q.fl < 0 && q.rl < 0 && q.fr > 0 && q.rr > 0);
-  CHECK_NEAR(q.fl, -0.75, 1e-6);
+TEST(manual_forward_and_back_run_all_four_wheels_at_full_power) {
+  WheelSpeeds f = mixSkidSteerManual(0.9f, 0.0f, 0.8f, 1.0f);  // the max_speed cap is ignored on purpose
+  CHECK(f.fl == 1.0f && f.fr == 1.0f && f.rl == 1.0f && f.rr == 1.0f);
+  WheelSpeeds b = mixSkidSteerManual(-0.5f, 0.1f, 0.8f, 1.0f);
+  CHECK(b.fl == -1.0f && b.fr == -1.0f && b.rl == -1.0f && b.rr == -1.0f);
 }
 
-TEST(pivot_floor_leaves_driving_and_gentle_turns_alone) {
-  WheelSpeeds a = mixSkidSteerManual(0.5f, 0.2f, 1.0f, 0.75f);  // driving: unchanged
-  WheelSpeeds b = mixSkidSteer(0.5f, 0.2f, 1.0f);
-  CHECK(a.fl == b.fl && a.fr == b.fr);
-  WheelSpeeds g = mixSkidSteerManual(0.0f, 0.15f, 1.0f, 0.75f);  // small joystick nudge: stays proportional
-  CHECK_NEAR(g.fl, 0.15, 1e-6);
-  WheelSpeeds f = mixSkidSteerManual(0.0f, 0.6f, 0.8f, 0.0f);  // floor 0 = feature off
-  CHECK_NEAR(f.fl, 0.48, 1e-6);
-  WheelSpeeds z = mixSkidSteerManual(0.0f, 0.9f, 0.0f, 0.75f);  // limit 0 still means stopped
+TEST(manual_turn_runs_only_the_outside_wheels_forward) {
+  WheelSpeeds r = mixSkidSteerManual(0.0f, 0.9f, 0.8f, 1.0f);  // right turn: left side forward, right side stopped
+  CHECK(r.fl == 1.0f && r.rl == 1.0f && r.fr == 0.0f && r.rr == 0.0f);
+  WheelSpeeds l = mixSkidSteerManual(0.0f, -0.9f, 0.8f, 1.0f);  // left turn: right side forward, left side stopped
+  CHECK(l.fr == 1.0f && l.rr == 1.0f && l.fl == 0.0f && l.rl == 0.0f);
+}
+
+TEST(manual_turn_never_reverses_a_wheel) {
+  for (int ti = -10; ti <= 10; ti++)
+    for (int si = -10; si <= 10; si++) {
+      WheelSpeeds w = mixSkidSteerManual(ti / 10.0f, si / 10.0f, 0.8f, 1.0f);
+      if (fabsf(ti / 10.0f) < fabsf(si / 10.0f)) CHECK(w.fl >= 0.0f && w.fr >= 0.0f && w.rl >= 0.0f && w.rr >= 0.0f);
+      CHECK(fabsf(w.fl) <= 1.0f && fabsf(w.fr) <= 1.0f);
+    }
+}
+
+TEST(manual_dominant_axis_wins_and_small_nudges_stop) {
+  WheelSpeeds d = mixSkidSteerManual(1.0f, 0.55f, 0.8f, 1.0f);  // D-pad diagonal: forward wins
+  CHECK(d.fl == 1.0f && d.fr == 1.0f);
+  WheelSpeeds n = mixSkidSteerManual(0.2f, -0.25f, 0.8f, 1.0f);  // under the 0.3 dead band
+  CHECK(n.fl == 0.0f && n.fr == 0.0f && n.rl == 0.0f && n.rr == 0.0f);
+}
+
+TEST(manual_power_never_exceeds_full_scale_or_trusts_garbage) {
+  WheelSpeeds h = mixSkidSteerManual(1.0f, 0.0f, 1.0f, 5.0f);
+  CHECK(h.fl == 1.0f && h.fr == 1.0f);
+  WheelSpeeds z = mixSkidSteerManual(1.0f, 0.0f, 0.0f, 1.0f);  // limit 0 still means stopped
   CHECK(z.fl == 0.0f && z.fr == 0.0f);
-}
-
-TEST(counter_rotating_turn_becomes_a_full_spin) {
-  // joystick about 60 degrees from straight ahead, clockwise: left forward, right reversing slowly
-  WheelSpeeds a = mixSkidSteerManual(0.3f, 0.6f, 0.8f, 0.75f);
-  CHECK_NEAR(a.fl, 0.75, 1e-6);
-  CHECK_NEAR(a.rr, -0.75, 1e-6);
-  WheelSpeeds b = mixSkidSteerManual(0.3f, -0.6f, 0.8f, 0.75f);  // the same, anticlockwise
-  CHECK_NEAR(b.fl, -0.75, 1e-6);
-  CHECK_NEAR(b.fr, 0.75, 1e-6);
-  WheelSpeeds c = mixSkidSteerManual(-0.3f, 0.6f, 0.8f, 1.0f);  // reversing with a sharp turn: still a spin at the floor
-  CHECK(c.fl * c.fr < 0.0f);
-  CHECK_NEAR(fabsf(c.fl), 1.0, 1e-6);
-  // both sides forward (a normal arc, inside 45 degrees): untouched
-  WheelSpeeds d = mixSkidSteerManual(0.6f, 0.35f, 0.8f, 0.75f);
-  WheelSpeeds e = mixSkidSteer(0.6f, 0.35f, 0.8f);
-  CHECK(d.fl == e.fl && d.fr == e.fr);
-}
-
-TEST(pivot_floor_never_exceeds_full_scale_or_trusts_garbage) {
-  WheelSpeeds h = mixSkidSteerManual(0.0f, 1.0f, 1.0f, 5.0f);
-  CHECK(fabsf(h.fl) <= 1.0f && fabsf(h.fr) <= 1.0f);
-  WheelSpeeds n = mixSkidSteerManual(NAN, 0.8f, 1.0f, 0.75f);
-  CHECK(n.fl == 0.0f || fabsf(n.fl) <= 1.0f);
-  WheelSpeeds m = mixSkidSteerManual(0.0f, NAN, 1.0f, 0.75f);
+  WheelSpeeds n = mixSkidSteerManual(NAN, 0.8f, 1.0f, 1.0f);
+  CHECK(n.fl == 0.0f && n.fr == 0.0f);
+  WheelSpeeds m = mixSkidSteerManual(0.0f, INFINITY, 1.0f, 1.0f);
   CHECK(m.fl == 0.0f && m.fr == 0.0f);
 }
 

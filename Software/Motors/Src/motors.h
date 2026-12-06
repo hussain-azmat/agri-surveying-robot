@@ -39,24 +39,26 @@ inline WheelSpeeds mixSkidSteer(float throttle, float turn, float limit = 1.0f) 
   return w;
 }
 
-// Spin on the spot (manual driving). Turning a four-wheel skid-steer rover in place scrubs all four wheels sideways, which
-// needs far more torque than driving straight. A small turn command (throttle near 0, turn at least 0.3) would only make
-// the motors hum and the rover would "jerk and stay stuck". For such a pivot every wheel gets at least `pivotFloor`
-// (0..1) of full scale, left and right in opposite directions. Everything else is the normal mix.
-// A turn where one side must reverse against the other (counter-rotation) is a spin as well: a joystick pushed past about
-// 45 degrees from straight ahead does this. On the bench (Dec 2026) the rover drove fine while both sides went forward and
-// stalled as soon as one side had to reverse at low speed, so that case is turned into a full spin as well.
-inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, float pivotFloor) {
-  WheelSpeeds w = mixSkidSteer(throttle, turn, limit);
-  if (!isfinite(throttle) || !isfinite(turn) || !isfinite(limit) || !isfinite(pivotFloor)) return w;
-  if (limit <= 0.0f || pivotFloor <= 0.0f) return w;
-  if (fabsf(turn) < 0.3f) return w;
-  const bool counterRotating = w.fl * w.fr < 0.0f && fabsf(w.fl) > 0.05f && fabsf(w.fr) > 0.05f;
-  if (fabsf(throttle) >= 0.1f && !counterRotating) return w;
-  const float mag = clampf(fmaxf(fmaxf(fabsf(w.fl), fabsf(w.fr)), pivotFloor), 0.0f, 1.0f);
-  const float sign = (counterRotating ? w.fl : turn) > 0.0f ? 1.0f : -1.0f;  // left side forward = clockwise
-  w.fl = w.rl = sign * mag;
-  w.fr = w.rr = -sign * mag;
+// Manual driving is four moves only: forward, back, left, right (Dec 2026 bench finding: spinning on the spot with one side
+// reversing stalls the rover, a gentle mixed turn only hums). The stronger of throttle/turn picks the move, and the wheels run
+// at `power` (0..1, full scale). A turn drives only the wheels on the OUTSIDE of the turn forward and stops the others: no
+// wheel ever runs backward in a turn. Commands under 0.3 are ignored. Auto mode keeps using mixSkidSteer.
+// (`limit` only matters as a stop: limit 0 means stopped.)
+inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, float power) {
+  WheelSpeeds w;  // all stopped
+  if (!isfinite(throttle) || !isfinite(turn) || !isfinite(limit) || !isfinite(power)) return w;
+  if (limit <= 0.0f || power <= 0.0f) return w;
+  const float at = fabsf(throttle), as = fabsf(turn);
+  if (fmaxf(at, as) < 0.3f) return w;  // small nudges are ignored: only deliberate commands move the rover
+  const float p = clampf(power, 0.0f, 1.0f);
+  if (at >= as) {  // forward / back: all four wheels the same way
+    const float v = (throttle > 0.0f ? p : -p);
+    w.fl = w.fr = w.rl = w.rr = v;
+  } else if (turn > 0.0f) {  // right: left side forward, right side stopped
+    w.fl = w.rl = p;
+  } else {  // left: right side forward, left side stopped
+    w.fr = w.rr = p;
+  }
   return w;
 }
 
@@ -90,8 +92,8 @@ void motorsBegin();
 
 // Skid-steer drive: throttle and turn in [-1, 1] (turn > 0 = clockwise/right), scaled by `limit`.
 // Takes effect through the slew limiter in motorsUpdate().
-// `pivotFloor` > 0 (manual driving) gives a spin on the spot at least that wheel speed (see mixSkidSteerManual).
-void motorsDrive(float throttle, float turn, float limit = 1.0f, float pivotFloor = 0.0f);
+// `manualPower` > 0 (manual driving) selects the four-move mode at that wheel speed (see mixSkidSteerManual).
+void motorsDrive(float throttle, float turn, float limit = 1.0f, float manualPower = 0.0f);
 // Direct per-wheel targets in [-1, 1] (FL, FR, RL, RR). Used by drive and by the bench test.
 void motorsSetWheels(const float target[W_COUNT]);
 // Immediate stop: targets AND outputs go to zero this instant (no ramp).

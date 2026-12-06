@@ -15,7 +15,7 @@
 // Bump this to release. CI (.github/workflows/build-firmware.yml) compiles the
 // sketch and publishes ota/version.txt + ota/firmware.bin when it is NEWER than
 // the version currently in ota/version.txt. Format: MAJOR.MINOR.PATCH
-#define FW_VERSION "0.4.5"
+#define FW_VERSION "0.4.6"
 
 // ---- GitHub repo used for OTA, config, paths and logs (non-secret) ---------
 // Can be overridden at runtime from the setup page.
@@ -112,11 +112,11 @@ constexpr uint32_t MOTOR_PWM_HZ = 10000;
 constexpr uint8_t MOTOR_PWM_BITS = 10;
 constexpr float MOTOR_MIN_DUTY = 0.18f;    // below this the GA25-370 will not turn; BENCH-CALIBRATE
 constexpr float MOTOR_RAMP_PER_S = 2.5f;   // slew limit (1.0 = full scale); stop is always immediate
-// Manual spin on the spot (also any turn where one side must reverse): every wheel gets at least this speed. Bench finding
-// Dec 2026: the normal 0.48 command (57% duty) only jerked the rover and left it stuck, and even 0.8 was not enough, because a
-// spin scrubs all four wheels and the L298N drops about 2 V. Full scale gives the motors the most torque they can have.
-// 0 disables it. Needs a battery and BMS that can supply the stall current of four motors (up to about 12 A).
-constexpr float PIVOT_MIN_WHEEL = 1.0f;
+// Manual driving is four moves (forward, back, left, right) at this wheel speed, ignoring the max_speed cap. A turn runs only
+// the wheels on the outside of the turn forward and stops the others; no wheel reverses. Bench finding Dec 2026: spinning with
+// one side reversing, or a gentle mixed turn, only jerked the rover and left it stuck. Full scale gives the most torque.
+// 0 goes back to the proportional mix. Needs a battery that can supply the stall current of the motors (up to about 12 A).
+constexpr float MANUAL_POWER = 1.0f;
 
 // ---- Control loop ---------------------------------------------------------------
 constexpr uint32_t CONTROL_PERIOD_MS = 10;       // 100 Hz: IMU, GPS drain, safety, motors
