@@ -86,7 +86,7 @@ inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, f
 // power the only way to steer is to slow a side.
 //   c = ff + kp * rate + ki * angle + kii * (integral of angle)
 // `angle` is how far the rover has turned since the run began, so the hold also steers it BACK to the heading it started on.
-// `ff` (feed-forward) is the correction the last run of the same direction (forward or back) ended with: the next run starts
+// `ff` (feed-forward) is the correction the last run of the same direction (forward or back) ended with; the next run starts
 // already compensated for the rover's steady lean instead of learning it again. Everything is live-tunable (/api/tune).
 struct HoldParams {
   static constexpr float ABS_MAX_C = 0.80f;      // hard ceiling for maxC
