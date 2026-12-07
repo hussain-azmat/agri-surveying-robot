@@ -207,6 +207,18 @@ TEST(hold_does_not_remember_short_runs) {
   CHECK(h.remembered(+1) == 0.0f);
 }
 
+TEST(reversal_brakes_first_then_pauses_then_goes) {
+  const float P = 0.15f;
+  CHECK(reverseGate(-1.0f, 1.0f, 1, 0.0f, P) == 0.0f);   // moving forward, told to reverse: brake to zero first
+  CHECK(reverseGate(-1.0f, 0.0f, 1, 0.05f, P) == 0.0f);  // just stopped: wait for it to coast down
+  CHECK(reverseGate(-1.0f, 0.0f, 1, 0.20f, P) == -1.0f); // pause over: reverse is allowed
+  CHECK(reverseGate(-1.0f, 0.0f, 0, 0.0f, P) == -1.0f);  // it never moved: no pause
+  CHECK(reverseGate(1.0f, 0.0f, 1, 0.0f, P) == 1.0f);    // same direction again: no pause
+  CHECK(reverseGate(1.0f, 0.5f, 1, 0.0f, P) == 1.0f);    // speeding up the way it is going
+  CHECK(reverseGate(0.0f, 1.0f, 1, 0.0f, P) == 0.0f);    // a stop stays a stop
+  CHECK(reverseGate(NAN, 1.0f, 1, 0.0f, P) == 0.0f);     // garbage stops
+}
+
 // ------------------------------------------------------------ stall guard ----
 
 TEST(manual_is_turn_only_when_a_real_turn_is_commanded) {

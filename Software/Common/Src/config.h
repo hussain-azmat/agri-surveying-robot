@@ -15,7 +15,7 @@
 // Bump this to release. CI (.github/workflows/build-firmware.yml) compiles the
 // sketch and publishes ota/version.txt + ota/firmware.bin when it is NEWER than
 // the version currently in ota/version.txt. Format: MAJOR.MINOR.PATCH
-#define FW_VERSION "0.5.5"
+#define FW_VERSION "0.5.6"
 
 // ---- GitHub repo used for OTA, config, paths and logs (non-secret) ---------
 // Can be overridden at runtime from the setup page.
@@ -112,6 +112,9 @@ constexpr uint32_t MOTOR_PWM_HZ = 10000;
 constexpr uint8_t MOTOR_PWM_BITS = 10;
 constexpr float MOTOR_MIN_DUTY = 0.18f;    // below this the GA25-370 will not turn; BENCH-CALIBRATE
 constexpr float MOTOR_RAMP_PER_S = 2.5f;   // slew limit (1.0 = full scale); stop is always immediate
+// A wheel that is told to reverse is first brought to zero, then held at zero for this long so it can coast down before the opposite
+// PWM starts. Braking a motor that is still spinning at full speed draws a big current spike (4 wheels at once can brown the ESP32 out).
+constexpr float REVERSE_PAUSE_S = 0.15f;
 // Manual driving is four moves (forward, back, left, right) at this wheel speed, ignoring the max_speed cap. A turn on the spot runs
 // the outside wheels forward and the inside ones slow or stopped (TURN_INNER_SPEED); diagonals are normal arcs. Bench finding Dec 2026: spinning with
 // one side reversing, or a gentle mixed turn, only jerked the rover and left it stuck. Full scale gives the most torque.

@@ -112,7 +112,7 @@ String statusJson() {
   i["cal"] = s.imu.calibrated;
   i["calibrating"] = s.imu.calibrating;
   i["yawOk"] = s.imu.yawValid;
-  i["yaw"] = serialized(String(s.imu.yawDeg, 0));
+  i["yaw"] = serialized(String(s.imu.yawDeg, 1));
   i["tilt"] = serialized(String(s.imu.tiltDeg, 0));
   i["noise"] = serialized(String(s.imu.gyroNoiseDps, 2));
 

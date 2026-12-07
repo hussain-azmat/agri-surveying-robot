@@ -208,6 +208,19 @@ struct StallGuard {
   bool tripped_ = false;
 };
 
+// Reversal pause for one wheel. Returns the target the wheel may actually follow right now:
+//  * it is moving one way and asked to go the other: the target is 0 (brake to a stop first);
+//  * it is at zero but moved the OTHER way less than pauseS ago: still 0 (let it coast down);
+//  * otherwise the requested target. `lastMove`: -1 / 0 / +1 direction the wheel last moved; `sinceZero`: seconds at zero.
+inline float reverseGate(float target, float applied, int lastMove, float sinceZero, float pauseS) {
+  if (!isfinite(target) || target == 0.0f) return 0.0f;
+  const int want = target > 0.0f ? 1 : -1;
+  const int moving = applied > 0.0f ? 1 : (applied < 0.0f ? -1 : 0);
+  if (moving != 0 && moving != want) return 0.0f;
+  if (moving == 0 && lastMove != 0 && lastMove != want && sinceZero < pauseS) return 0.0f;
+  return target;
+}
+
 // PWM on the IN pins, for L298N modules whose EN jumper is fitted (EN always high; MOTOR_EN_WIRED false in config.h).
 // The wheel runs while exactly ONE IN pin carries the duty and the other is LOW; both LOW is a stop. dir: +1 forward,
 // -1 reverse, 0 stop.

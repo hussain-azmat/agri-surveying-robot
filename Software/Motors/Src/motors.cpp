@@ -18,6 +18,8 @@ namespace {
 float g_target[W_COUNT] = {0, 0, 0, 0};   // requested speed per wheel, -1..1
 float g_applied[W_COUNT] = {0, 0, 0, 0};  // what the pins currently output (after slew limiting)
 int8_t g_dir[W_COUNT] = {0, 0, 0, 0};     // direction currently driven: -1, 0, +1
+int8_t g_lastMove[W_COUNT] = {0, 0, 0, 0};          // direction each wheel last moved (for the reversal pause)
+float g_sinceZero[W_COUNT] = {9, 9, 9, 9};          // seconds each wheel has been at zero
 bool g_ready = false;
 HoldParams g_holdParams;                        // live heading-hold tuning (see HoldParams)
 volatile float g_turnInner = TURN_INNER_SPEED;  // bench override of the inside-wheel speed in manual left/right
@@ -133,6 +135,10 @@ HoldParams holdGetParams() { return g_holdParams; }
 
 void motorsStop() {
   for (int w = 0; w < W_COUNT; w++) {
+    if (g_applied[w] != 0.0f) {  // it was moving: the reversal pause counts from now
+      g_lastMove[w] = g_applied[w] > 0 ? 1 : -1;
+      g_sinceZero[w] = 0;
+    }
     g_target[w] = 0;
     g_applied[w] = 0;
     writeWheel(w, 0);
@@ -143,13 +149,21 @@ void motorsUpdate(float dt) {
   if (!(dt > 0) || dt > 0.2f) dt = 0.01f;
   const float step = MOTOR_RAMP_PER_S * dt;
   for (int w = 0; w < W_COUNT; w++) {
-    const float diff = g_target[w] - g_applied[w];
+    // A reversal passes through zero and pauses there (REVERSE_PAUSE_S) before the opposite PWM starts.
+    const float tgt = reverseGate(g_target[w], g_applied[w], g_lastMove[w], g_sinceZero[w], REVERSE_PAUSE_S);
+    const float diff = tgt - g_applied[w];
     // Ramp only when speeding up; a reduction toward zero is applied at 3x the rate so a "stop"
     // from a joystick is crisp but never an instant current spike from full-speed reversal.
-    const bool slowing = fabsf(g_target[w]) < fabsf(g_applied[w]);
+    const bool slowing = fabsf(tgt) < fabsf(g_applied[w]);
     const float lim = slowing ? step * 3.0f : step;
-    if (fabsf(diff) <= lim) g_applied[w] = g_target[w];
+    if (fabsf(diff) <= lim) g_applied[w] = tgt;
     else g_applied[w] += diff > 0 ? lim : -lim;
+    if (g_applied[w] != 0.0f) {
+      g_lastMove[w] = g_applied[w] > 0 ? 1 : -1;
+      g_sinceZero[w] = 0;
+    } else {
+      g_sinceZero[w] += dt;
+    }
     writeWheel(w, g_applied[w]);
   }
 }
