@@ -1,3 +1,3 @@
-version=0.5.6
-md5=6a5411cbb53f8194cbf7d354a187b86f
-size=1369024
+version=0.5.7
+md5=2d380ccb29c1ef7ad28ac463562b4d7f
+size=1369600
