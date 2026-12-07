@@ -81,30 +81,77 @@ inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, f
 }
 
 // Heading hold for straight manual driving. The wheels get the same command, but the motors, the load and the battery sag
-// are never identical, so the rover veers. The gyro measures the yaw rate (clockwise positive, deg/s); a PI controller on the
-// rate and on the angle turned since the run began produces a correction `c` (clockwise veer -> c > 0, counter-clockwise ->
-// c < 0), which applyHold() uses to slow the side that is running away. At full power the only way to steer is to slow a side.
+// are never identical, so the rover veers. The gyro measures the yaw rate (clockwise positive, deg/s); the correction `c`
+// (clockwise veer -> c > 0, counter-clockwise -> c < 0) is used by applyHold() to slow the side that is running away. At full
+// power the only way to steer is to slow a side.
+//   c = ff + kp * rate + ki * angle + kii * (integral of angle)
+// `angle` is how far the rover has turned since the run began, so the hold also steers it BACK to the heading it started on.
+// `ff` (feed-forward) is the correction the last run of the same direction (forward or back) ended with: the next run starts
+// already compensated for the rover's steady lean instead of learning it again. Everything is live-tunable (/api/tune).
+struct HoldParams {
+  static constexpr float ABS_MAX_C = 0.80f;      // hard ceiling for maxC
+  static constexpr float MAX_ERR_DEG = 40.0f;    // anti-windup of the angle term
+  bool enabled = true;     // false: no correction at all (to measure the raw veer)
+  bool ff = true;          // start a run with the correction the last run ended with
+  float kp = 0.010f;       // per deg/s of yaw rate
+  float ki = 0.010f;       // per degree turned since the run began
+  float kii = 0.010f;      // per degree-second: removes the steady angle error that kp and ki alone leave
+  float maxC = 0.40f;      // never slow a side by more than this fraction
+  float settleS = 0.25f;   // let the ramp and the previous move finish before measuring
+  // Out-of-range or non-finite values fall back to safe numbers: a typo can only weaken the hold.
+  HoldParams sanitized() const {
+    HoldParams o = *this;
+    HoldParams d;
+    o.kp = isfinite(kp) ? clampf(kp, 0.0f, 0.2f) : d.kp;
+    o.ki = isfinite(ki) ? clampf(ki, 0.0f, 0.2f) : d.ki;
+    o.kii = isfinite(kii) ? clampf(kii, 0.0f, 0.2f) : d.kii;
+    o.maxC = isfinite(maxC) ? clampf(maxC, 0.0f, ABS_MAX_C) : d.maxC;
+    o.settleS = isfinite(settleS) ? clampf(settleS, 0.0f, 2.0f) : d.settleS;
+    return o;
+  }
+};
+
 struct HeadingHold {
-  static constexpr float SETTLE_S = 0.4f;     // let the ramp and the previous move finish before measuring
-  static constexpr float KP = 0.010f;         // per deg/s
-  static constexpr float KI = 0.010f;         // per degree turned
-  static constexpr float MAX_C = 0.40f;       // never slow a side by more than 40%
-  static constexpr float MAX_ERR_DEG = 40.0f; // anti-windup
-  // Call every control tick. `active`: straight manual driving right now.
-  float update(float dt, float yawRateDps, bool imuOk, bool active) {
-    if (!active || !imuOk || !isfinite(yawRateDps) || !isfinite(dt) || dt <= 0.0f) {
-      t_ = 0; err_ = 0; c_ = 0;
+  static constexpr float AVG_TAU_S = 0.5f;   // smoothing of the correction that is remembered at the end of a run
+  static constexpr float LEARN_MIN_S = 1.5f; // shorter runs are not remembered
+  void setParams(const HoldParams& p) { p_ = p.sanitized(); }
+  const HoldParams& params() const { return p_; }
+  // Call every control tick. `active`: straight manual driving right now; `dir`: +1 forward, -1 back.
+  float update(float dt, float yawRateDps, bool imuOk, bool active, int dir = 1) {
+    if (!p_.enabled || !active || !imuOk || !isfinite(yawRateDps) || !isfinite(dt) || dt <= 0.0f) {
+      endRun();
       return 0.0f;
     }
+    if (t_ == 0.0f) {  // a new run
+      idx_ = dir >= 0 ? 0 : 1;
+      avg_ = p_.ff ? clampf(ff_[idx_], -p_.maxC, p_.maxC) : 0.0f;
+    }
     t_ += dt;
-    if (t_ < SETTLE_S) return 0.0f;
-    err_ = clampf(err_ + yawRateDps * dt, -MAX_ERR_DEG, MAX_ERR_DEG);
-    c_ = clampf(KP * yawRateDps + KI * err_, -MAX_C, MAX_C);
+    const float ff = p_.ff ? ff_[idx_] : 0.0f;
+    if (t_ < p_.settleS) {
+      c_ = clampf(ff, -p_.maxC, p_.maxC);
+    } else {
+      err_ = clampf(err_ + yawRateDps * dt, -HoldParams::MAX_ERR_DEG, HoldParams::MAX_ERR_DEG);
+      errI_ += err_ * dt;
+      if (p_.kii > 0.0f) errI_ = clampf(errI_, -p_.maxC / p_.kii, p_.maxC / p_.kii);  // anti-windup
+      else errI_ = 0.0f;
+      c_ = clampf(ff + p_.kp * yawRateDps + p_.ki * err_ + p_.kii * errI_, -p_.maxC, p_.maxC);
+    }
+    avg_ += (c_ - avg_) * fminf(1.0f, dt / AVG_TAU_S);
     return c_;
   }
   float correction() const { return c_; }
+  float errorDeg() const { return err_; }
+  float remembered(int dir) const { return ff_[dir >= 0 ? 0 : 1]; }
  private:
-  float t_ = 0, err_ = 0, c_ = 0;
+  void endRun() {
+    if (t_ >= LEARN_MIN_S && p_.ff) ff_[idx_] = clampf(avg_, -p_.maxC, p_.maxC);
+    t_ = 0; err_ = 0; errI_ = 0; c_ = 0; avg_ = 0;
+  }
+  HoldParams p_;
+  float t_ = 0, err_ = 0, errI_ = 0, c_ = 0, avg_ = 0;
+  float ff_[2] = {0, 0};  // remembered correction: [0] forward, [1] back
+  int idx_ = 0;
 };
 
 // Applies a heading-hold correction to straight wheel speeds (all four equal, either direction): the side whose speed would
@@ -112,7 +159,7 @@ struct HeadingHold {
 // going backward the signs of the wheel speeds flip, so the RIGHT side is slowed instead.
 inline WheelSpeeds applyHold(WheelSpeeds w, float c) {
   if (!isfinite(c) || c == 0.0f) return w;
-  c = clampf(c, -HeadingHold::MAX_C, HeadingHold::MAX_C);
+  c = clampf(c, -HoldParams::ABS_MAX_C, HoldParams::ABS_MAX_C);
   const bool forward = (w.fl + w.fr + w.rl + w.rr) > 0.0f;
   const bool slowLeft = (c > 0.0f) == forward;
   const float k = 1.0f - fabsf(c);
@@ -197,6 +244,9 @@ void motorsDrive(float throttle, float turn, float limit = 1.0f, float manualPow
 // Bench override of TURN_INNER_SPEED for manual left/right (clamped to -1..1; NaN ignored). Lost at reboot. For tuning only.
 void motorsSetTurnInner(float v);
 float motorsTurnInner();
+// Live heading-hold parameters (set by /api/tune, read by the control task each tick). Lost at reboot.
+void holdSetParams(const HoldParams& p);
+HoldParams holdGetParams();
 // Direct per-wheel targets in [-1, 1] (FL, FR, RL, RR). Used by drive and by the bench test.
 void motorsSetWheels(const float target[W_COUNT]);
 // Immediate stop: targets AND outputs go to zero this instant (no ramp).

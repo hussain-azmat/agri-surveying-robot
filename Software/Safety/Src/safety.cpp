@@ -363,7 +363,8 @@ void controlTask(void*) {
 
     // ---- 5. Act ----
     const bool holdActive = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL && manualIsStraight(s.cmdThrottle, s.cmdTurn);
-    const float holdC = hold.update(dt, im.yawRateDps, im.ok, holdActive);
+    hold.setParams(holdGetParams());
+    const float holdC = hold.update(dt, im.yawRateDps, im.ok, holdActive, s.cmdThrottle >= 0.0f ? 1 : -1);
     const bool turnActive = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL && manualIsTurn(s.cmdThrottle, s.cmdTurn);
     const bool stalled = stall.update(dt, im.yawRateDps, im.ok, turnActive);
     if (stalled && !stallLogged) serialLog("WARN", "turn stalled (no rotation for %.1f s): motors cut until the button is released", (double)StallGuard::LIMIT_S);
@@ -449,6 +450,8 @@ void controlTask(void*) {
       g_state.driftValid = straight.valid();
       g_state.driftDeg = straight.driftDeg();
       g_state.straightS = straight.straightS();
+      g_state.holdC = hold.correction();
+      g_state.holdErrDeg = hold.errorDeg();
       g_state.follow = fs;
       motorsGetApplied(g_state.wheel);
       g_state.recPoints = (uint16_t)pathRecCount();

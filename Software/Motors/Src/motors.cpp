@@ -19,6 +19,7 @@ float g_target[W_COUNT] = {0, 0, 0, 0};   // requested speed per wheel, -1..1
 float g_applied[W_COUNT] = {0, 0, 0, 0};  // what the pins currently output (after slew limiting)
 int8_t g_dir[W_COUNT] = {0, 0, 0, 0};     // direction currently driven: -1, 0, +1
 bool g_ready = false;
+HoldParams g_holdParams;                        // live heading-hold tuning (see HoldParams)
 volatile float g_turnInner = TURN_INNER_SPEED;  // bench override of the inside-wheel speed in manual left/right
 
 constexpr uint32_t kMaxDuty = (1u << MOTOR_PWM_BITS) - 1;
@@ -125,6 +126,10 @@ void motorsSetTurnInner(float v) {
 }
 
 float motorsTurnInner() { return g_turnInner; }
+
+void holdSetParams(const HoldParams& p) { g_holdParams = p.sanitized(); }
+
+HoldParams holdGetParams() { return g_holdParams; }
 
 void motorsStop() {
   for (int w = 0; w < W_COUNT; w++) {

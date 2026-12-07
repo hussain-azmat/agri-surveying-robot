@@ -15,7 +15,7 @@
 // Bump this to release. CI (.github/workflows/build-firmware.yml) compiles the
 // sketch and publishes ota/version.txt + ota/firmware.bin when it is NEWER than
 // the version currently in ota/version.txt. Format: MAJOR.MINOR.PATCH
-#define FW_VERSION "0.5.3"
+#define FW_VERSION "0.5.4"
 
 // ---- GitHub repo used for OTA, config, paths and logs (non-secret) ---------
 // Can be overridden at runtime from the setup page.
@@ -121,8 +121,9 @@ constexpr float MANUAL_POWER = 1.0f;
 // negative: reversing, a true spin on the spot. Dec 2026 analysis: the GA25-370 (0.216 N.m stall) on 125 mm wheels gives about
 // 2.7 N per wheel through the L298N, and a four-wheel spin of a ~5 kg rover needs 4 N or more per wheel, so the spin (-1) and the
 // one-side-stopped turn (0) were expected to stall. 0.4 (v0.5.1) moved the rover but the arc was too wide, 0 turned out worse
-// (0.5.2: about 0.5 deg/s, the stopped wheels brake the turn), so 0.4 is the default again; /api/tune sets it live for sweeps.
-constexpr float TURN_INNER_SPEED = 0.4f;
+// (0.5.2: about 0.5 deg/s, the stopped wheels brake the turn), and 0.5.3's sweep found no inside speed that rotates the rover. Dr. Aamir's call (Dec 2026): straight driving first, turns drive only the
+// outside wheels (inside stopped, nothing reversing) for now; sharper turns come later. /api/tune sets it live for experiments.
+constexpr float TURN_INNER_SPEED = 0.0f;
 // Diagonal arcs: the slower side never runs below this fraction of full speed (same direction as the faster side).
 constexpr float ARC_INNER_MIN_SPEED = 0.6f;
 

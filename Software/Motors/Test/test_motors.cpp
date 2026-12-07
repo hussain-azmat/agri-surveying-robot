@@ -98,7 +98,7 @@ TEST(hold_slows_the_right_side_when_going_back_and_veering_clockwise) {
 TEST(hold_is_capped_and_ignores_garbage) {
   WheelSpeeds f = mixSkidSteerManual(1.0f, 0.0f, 0.8f, 1.0f);
   WheelSpeeds a = applyHold(f, 5.0f);
-  CHECK_NEAR(a.fl, 1.0f - HeadingHold::MAX_C, 1e-6);
+  CHECK_NEAR(a.fl, 1.0f - HoldParams::ABS_MAX_C, 1e-6);
   WheelSpeeds n = applyHold(f, NAN);
   CHECK(n.fl == 1.0f && n.fr == 1.0f);
 }
@@ -108,7 +108,7 @@ TEST(hold_waits_to_settle_then_follows_the_yaw_rate_and_resets) {
   CHECK(h.update(0.01f, 10.0f, true, true) == 0.0f);  // inside the settle time
   float c = 0;
   for (int i = 0; i < 100; i++) c = h.update(0.01f, 5.0f, true, true);  // 1 s of 5 deg/s clockwise
-  CHECK(c > 0.0f && c <= HeadingHold::MAX_C);
+  CHECK(c > 0.0f && c <= HoldParams().maxC);
   CHECK(h.update(0.01f, 5.0f, true, false) == 0.0f);  // a stop or a turn resets it
   CHECK(h.update(0.01f, 5.0f, true, true) == 0.0f);   // and it has to settle again
   HeadingHold g;
@@ -137,6 +137,70 @@ TEST(manual_turn_inner_speed_can_be_overridden_and_garbage_stops_the_rover) {
   CHECK(n.fl == 0.0f && n.fr == 0.0f && n.rl == 0.0f && n.rr == 0.0f);
   WheelSpeeds s = mixSkidSteerManual(1.0f, 0.0f, 1.0f, 1.0f, 0.2f);  // straight driving ignores it
   CHECK(s.fl == 1.0f && s.fr == 1.0f);
+}
+
+TEST(hold_params_are_clamped_and_garbage_falls_back_to_defaults) {
+  HoldParams w;
+  w.kp = 5.0f; w.ki = -1.0f; w.kii = NAN; w.maxC = 9.0f; w.settleS = INFINITY;
+  HoldParams s = w.sanitized();
+  CHECK(s.kp == 0.2f && s.ki == 0.0f && s.kii == HoldParams().kii);
+  CHECK(s.maxC == HoldParams::ABS_MAX_C && s.settleS == HoldParams().settleS);
+}
+
+TEST(hold_can_be_switched_off) {
+  HeadingHold h;
+  HoldParams p; p.enabled = false;
+  h.setParams(p);
+  for (int i = 0; i < 300; i++) CHECK(h.update(0.01f, 20.0f, true, true) == 0.0f);
+}
+
+// A simple plant: the rover veers clockwise at `bias` deg/s with no correction, and a correction c removes gain*c deg/s.
+// The yaw rate follows that with a 0.2 s lag (the rover's inertia).
+static float runHold(HeadingHold& h, float bias, float gain, float seconds, float* finalErr, float* finalRate, int dir = 1) {
+  float c = 0, rate = 0;
+  for (int i = 0; i < (int)(seconds * 100); i++) {
+    rate += ((bias - gain * c) - rate) * 0.01f / 0.2f;
+    c = h.update(0.01f, rate, true, true, dir);
+  }
+  if (finalErr) *finalErr = h.errorDeg();
+  if (finalRate) *finalRate = rate;
+  return c;
+}
+
+TEST(hold_settles_straight_for_a_steadily_leaning_rover) {
+  for (float gain : {20.0f, 60.0f, 200.0f}) {
+    HeadingHold h;
+    float err = 99, rate = 99;
+    float c = runHold(h, 6.0f, gain, 40.0f, &err, &rate);  // leans 6 deg/s clockwise
+    CHECK(fabsf(rate) < 0.3f);       // no more veer
+    CHECK(c > 0.0f && c <= HoldParams().maxC);
+    CHECK(fabsf(h.errorDeg()) < 3.0f);  // and it came back to within a few degrees of the starting heading
+  }
+}
+
+TEST(hold_remembers_the_lean_per_direction_and_starts_the_next_run_compensated) {
+  HeadingHold h;
+  const float c1 = runHold(h, 6.0f, 60.0f, 8.0f, nullptr, nullptr, +1);
+  h.update(0.01f, 0.0f, true, false);  // run ends (button released): the correction is remembered
+  CHECK(fabsf(h.remembered(+1) - c1) < 0.05f);
+  CHECK(h.remembered(-1) == 0.0f);   // reversing is its own memory
+  // a new run: the first tick already carries the remembered correction
+  const float first = h.update(0.01f, 0.0f, true, true, +1);
+  CHECK(fabsf(first - h.remembered(+1)) < 1e-4f);
+  // with the memory switched off the first tick is zero
+  HeadingHold g;
+  HoldParams p; p.ff = false;
+  g.setParams(p);
+  runHold(g, 6.0f, 60.0f, 8.0f, nullptr, nullptr);
+  g.update(0.01f, 0.0f, true, false);
+  CHECK(g.update(0.01f, 0.0f, true, true) == 0.0f);
+}
+
+TEST(hold_does_not_remember_short_runs) {
+  HeadingHold h;
+  runHold(h, 6.0f, 60.0f, 1.0f, nullptr, nullptr);
+  h.update(0.01f, 0.0f, true, false);
+  CHECK(h.remembered(+1) == 0.0f);
 }
 
 // ------------------------------------------------------------ stall guard ----

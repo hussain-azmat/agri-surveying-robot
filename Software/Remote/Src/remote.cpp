@@ -75,7 +75,21 @@ String statusJson() {
     const unsigned r = (unsigned)esp_reset_reason();
     d["rst"] = r < sizeof(kRst) / sizeof(kRst[0]) ? kRst[r] : "OTHER";
   }
-  d["tune"]["inner"] = serialized(String(motorsTurnInner(), 2));  // bench override of the left/right inside-wheel speed
+  {  // live tuning values (/api/tune) and what the heading hold is doing right now
+    const HoldParams hp = holdGetParams();
+    JsonObject t = d["tune"].to<JsonObject>();
+    t["inner"] = serialized(String(motorsTurnInner(), 2));
+    t["hold"] = hp.enabled;
+    t["ff"] = hp.ff;
+    t["kp"] = serialized(String(hp.kp, 4));
+    t["ki"] = serialized(String(hp.ki, 4));
+    t["kii"] = serialized(String(hp.kii, 4));
+    t["maxc"] = serialized(String(hp.maxC, 2));
+    t["settle"] = serialized(String(hp.settleS, 2));
+    JsonObject ho = d["hold"].to<JsonObject>();
+    ho["c"] = serialized(String(s.holdC, 3));
+    ho["err"] = serialized(String(s.holdErrDeg, 2));
+  }
   d["cap"] = serialized(String(s.cfg.maxSpeed, 2));  // the rover's own manual speed cap (page sliders stay below it)
   if (WiFi.status() == WL_CONNECTED) d["rssi"] = WiFi.RSSI();
 
@@ -190,17 +204,32 @@ void registerRoutes() {
     stateDrive(server.arg("t").toFloat(), server.arg("s").toFloat());
     server.send(204);
   });
-  // Bench tuning of the left/right turn: the inside wheels run at `inner` (-1..1) of full power. `reset=1` restores the default.
-  // Allowed any time (it only reshapes manual turns, the motors still follow the stall guard and the safety layer); lost at reboot.
+  // Bench tuning, live and lost at reboot (nothing here can make the rover less safe: the stall guard, the stop logic and the
+  // clamps in HoldParams::sanitized() still apply). `reset=1` restores every default.
+  //   inner=-1..1   inside-wheel speed in left/right turns
+  //   hold=0|1 ff=0|1 kp= ki= kii= maxc= settle=   the gyro heading hold for straight driving (see HoldParams in motors.h)
   server.on("/api/tune", HTTP_POST, []() {
     if (!guard()) return;
-    if (server.hasArg("reset")) motorsSetTurnInner(TURN_INNER_SPEED);
-    else if (server.hasArg("inner")) {
-      const float v = server.arg("inner").toFloat();
-      if (!isfinite(v) || v < -1.0f || v > 1.0f) return reply(false, "inner must be between -1 and 1");
-      motorsSetTurnInner(v);
+    if (server.hasArg("reset")) {
+      motorsSetTurnInner(TURN_INNER_SPEED);
+      holdSetParams(HoldParams());
+    } else {
+      if (server.hasArg("inner")) {
+        const float v = server.arg("inner").toFloat();
+        if (!isfinite(v) || v < -1.0f || v > 1.0f) return reply(false, "inner must be between -1 and 1");
+        motorsSetTurnInner(v);
+      }
+      HoldParams h = holdGetParams();
+      if (server.hasArg("hold")) h.enabled = server.arg("hold").toInt() != 0;
+      if (server.hasArg("ff")) h.ff = server.arg("ff").toInt() != 0;
+      if (server.hasArg("kp")) h.kp = server.arg("kp").toFloat();
+      if (server.hasArg("ki")) h.ki = server.arg("ki").toFloat();
+      if (server.hasArg("kii")) h.kii = server.arg("kii").toFloat();
+      if (server.hasArg("maxc")) h.maxC = server.arg("maxc").toFloat();
+      if (server.hasArg("settle")) h.settleS = server.arg("settle").toFloat();
+      holdSetParams(h);  // out-of-range values are clamped
     }
-    reply(true, String("turn inner speed ") + String(motorsTurnInner(), 2));
+    reply(true, String("inner ") + String(motorsTurnInner(), 2));
   });
   server.on("/api/hb", HTTP_POST, []() {
     if (!guard()) return;
