@@ -15,7 +15,7 @@
 // Bump this to release. CI (.github/workflows/build-firmware.yml) compiles the
 // sketch and publishes ota/version.txt + ota/firmware.bin when it is NEWER than
 // the version currently in ota/version.txt. Format: MAJOR.MINOR.PATCH
-#define FW_VERSION "0.5.0"
+#define FW_VERSION "0.5.1"
 
 // ---- GitHub repo used for OTA, config, paths and logs (non-secret) ---------
 // Can be overridden at runtime from the setup page.
@@ -117,11 +117,11 @@ constexpr float MOTOR_RAMP_PER_S = 2.5f;   // slew limit (1.0 = full scale); sto
 // one side reversing, or a gentle mixed turn, only jerked the rover and left it stuck. Full scale gives the most torque.
 // 0 goes back to the proportional mix. Needs a battery that can supply the stall current of the motors (up to about 12 A).
 constexpr float MANUAL_POWER = 1.0f;
-// Turn on the spot: the inside wheels run at this fraction of MANUAL_POWER (-1..1). +: forward (wide turn), 0: stopped,
-// negative: reversing, a true spin on the spot (sharpest). Bench Dec 2026: 0 and 0.5 gave almost no turning (about 3 deg/s) and
-// the spin at -1 stalled, but that was with a 12 V -> 13.9 V boost converter feeding the drivers that could not supply the
-// motor current. With the drivers fed from the pack, try the spin first and scale it back (-0.6, -0.3, 0) if it is too violent.
-constexpr float TURN_INNER_SPEED = -1.0f;
+// Left/right: the inside wheels run at this fraction of MANUAL_POWER (-1..1). +: forward (a gentle arc), 0: stopped,
+// negative: reversing, a true spin on the spot. Dec 2026 analysis: the GA25-370 (0.216 N.m stall) on 125 mm wheels gives about
+// 2.7 N per wheel through the L298N, and a four-wheel spin of a ~5 kg rover needs 4 N or more per wheel, so the spin (-1) and the
+// one-side-stopped turn (0) only stall the motors. A forward arc scrubs the tyres far less sideways and needs roughly half the force.
+constexpr float TURN_INNER_SPEED = 0.4f;
 // Diagonal arcs: the slower side never runs below this fraction of full speed (same direction as the faster side).
 constexpr float ARC_INNER_MIN_SPEED = 0.6f;
 

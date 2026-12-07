@@ -124,6 +124,44 @@ TEST(manual_is_straight_only_for_a_deliberate_forward_or_back) {
   CHECK(!manualIsStraight(0.2f, 0.0f) && !manualIsStraight(1.0f, 0.55f) && !manualIsStraight(0.0f, 1.0f));
 }
 
+// ------------------------------------------------------------ stall guard ----
+
+TEST(manual_is_turn_only_when_a_real_turn_is_commanded) {
+  CHECK(manualIsTurn(0.0f, 1.0f) && manualIsTurn(0.0f, -0.5f) && manualIsTurn(1.0f, 0.55f));
+  CHECK(!manualIsTurn(1.0f, 0.0f) && !manualIsTurn(1.0f, 0.2f) && !manualIsTurn(0.1f, 0.2f) && !manualIsTurn(NAN, 1.0f));
+}
+
+TEST(turns_are_forward_arcs_so_the_tyres_do_not_scrub_sideways) {
+  CHECK(TURN_INNER_SPEED > 0.0f && TURN_INNER_SPEED < 1.0f);
+}
+
+TEST(stall_guard_trips_after_the_limit_without_rotation_and_resets_on_release) {
+  StallGuard g;
+  bool t = false;
+  for (int i = 0; i < 140; i++) t = g.update(0.01f, 1.0f, true, true);  // 1.4 s of nothing: not yet
+  CHECK(!t);
+  for (int i = 0; i < 20; i++) t = g.update(0.01f, 1.0f, true, true);
+  CHECK(t && g.tripped());
+  CHECK(g.update(0.01f, 90.0f, true, true));   // stays cut even if something moves it, until the button is released
+  CHECK(!g.update(0.01f, 0.0f, true, false));  // released
+  CHECK(!g.update(0.01f, 0.0f, true, true));   // and a new press gets a fresh 1.5 s
+}
+
+TEST(stall_guard_never_trips_while_the_rover_is_rotating_or_without_a_gyro) {
+  StallGuard g;
+  for (int i = 0; i < 1000; i++) CHECK(!g.update(0.01f, 20.0f, true, true));  // 10 s of real turning
+  StallGuard h;
+  for (int i = 0; i < 1000; i++) CHECK(!h.update(0.01f, 0.0f, false, true));  // IMU not answering: cannot tell
+  StallGuard k;
+  for (int i = 0; i < 1000; i++) CHECK(!k.update(0.01f, NAN, true, true));
+  StallGuard m;  // a short bump of rotation resets the count
+  for (int i = 0; i < 100; i++) m.update(0.01f, 0.0f, true, true);
+  m.update(0.01f, 15.0f, true, true);
+  bool t = false;
+  for (int i = 0; i < 100; i++) t = m.update(0.01f, 0.0f, true, true);
+  CHECK(!t);
+}
+
 // ----------------------------------------------- PWM on the IN pins (EN jumpered high) ----
 
 TEST(in_pwm_puts_the_duty_on_exactly_one_pin) {

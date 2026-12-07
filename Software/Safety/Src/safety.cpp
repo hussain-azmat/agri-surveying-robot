@@ -301,6 +301,8 @@ void controlTask(void*) {
   ImuWindow imuWin;            // raw IMU readings averaged between two log rows
   StraightMonitor straight;    // veer from a straight line while no turn is commanded
   HeadingHold hold;            // gyro correction that keeps straight manual driving straight
+  StallGuard stall;            // cuts the motors when a commanded turn does not rotate the rover
+  bool stallLogged = false;
   bool logWasOn = false;
   uint32_t fixesSinceRow = 0, lastRowMs = 0, lastGgaMs = 0;
 
@@ -362,6 +364,10 @@ void controlTask(void*) {
     // ---- 5. Act ----
     const bool holdActive = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL && manualIsStraight(s.cmdThrottle, s.cmdTurn);
     const float holdC = hold.update(dt, im.yawRateDps, im.ok, holdActive);
+    const bool turnActive = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL && manualIsTurn(s.cmdThrottle, s.cmdTurn);
+    const bool stalled = stall.update(dt, im.yawRateDps, im.ok, turnActive);
+    if (stalled && !stallLogged) serialLog("WARN", "turn stalled (no rotation for %.1f s): motors cut until the button is released", (double)StallGuard::LIMIT_S);
+    stallLogged = stalled;
     if (so.disarm) {
       motorsStop();
       pathAutoStop();
@@ -377,7 +383,8 @@ void controlTask(void*) {
         motorsStop();
       }
     } else if (s.mode == Mode::MANUAL) {
-      motorsDrive(s.cmdThrottle, s.cmdTurn, s.cfg.maxSpeed, MANUAL_POWER, holdC);
+      if (stalled) motorsDrive(0.0f, 0.0f, 1.0f);
+      else motorsDrive(s.cmdThrottle, s.cmdTurn, s.cfg.maxSpeed, MANUAL_POWER, holdC);
     } else if (s.mode == Mode::AUTO) {
       motorsDrive(fc.throttle, fc.turn, 1.0f);
     }

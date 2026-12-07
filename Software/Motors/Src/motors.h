@@ -125,6 +125,41 @@ inline bool manualIsStraight(float throttle, float turn) {
   return isfinite(throttle) && isfinite(turn) && fabsf(throttle) >= 0.3f && fabsf(turn) < 0.3f;
 }
 
+// True when manual driving has a real turn component (left/right or a diagonal): the rover is expected to rotate.
+inline bool manualIsTurn(float throttle, float turn) {
+  return isfinite(throttle) && isfinite(turn) && fmaxf(fabsf(throttle), fabsf(turn)) >= 0.3f && fabsf(turn) >= 0.3f;
+}
+
+// Stall guard for turns. A turn that is commanded but does not rotate the rover (the gyro stays under MIN_YAW_DPS for LIMIT_S
+// in a row) means the wheels are stalled against the floor: that only heats the motors and the L298N drivers. After that the
+// motors are cut until the turn command is released (letting go of the button and pressing it again tries once more).
+// Needs the IMU: with no gyro there is no way to tell a stall from a turn, so it never trips.
+struct StallGuard {
+  static constexpr float LIMIT_S = 1.5f;
+  static constexpr float MIN_YAW_DPS = 6.0f;
+  // Call every control tick. `turning`: a manual turn is being commanded and motion is allowed. Returns true while tripped.
+  bool update(float dt, float yawRateDps, bool imuOk, bool turning) {
+    if (!turning) {
+      low_ = 0;
+      tripped_ = false;
+      return false;
+    }
+    if (tripped_) return true;
+    if (!imuOk || !isfinite(yawRateDps) || !isfinite(dt) || dt <= 0.0f) {
+      low_ = 0;
+      return false;
+    }
+    if (fabsf(yawRateDps) >= MIN_YAW_DPS) low_ = 0;
+    else low_ += dt;
+    if (low_ >= LIMIT_S) tripped_ = true;
+    return tripped_;
+  }
+  bool tripped() const { return tripped_; }
+ private:
+  float low_ = 0;
+  bool tripped_ = false;
+};
+
 // PWM on the IN pins, for L298N modules whose EN jumper is fitted (EN always high; MOTOR_EN_WIRED false in config.h).
 // The wheel runs while exactly ONE IN pin carries the duty and the other is LOW; both LOW is a stop. dir: +1 forward,
 // -1 reverse, 0 stop.
