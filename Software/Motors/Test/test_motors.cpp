@@ -131,8 +131,8 @@ TEST(manual_is_turn_only_when_a_real_turn_is_commanded) {
   CHECK(!manualIsTurn(1.0f, 0.0f) && !manualIsTurn(1.0f, 0.2f) && !manualIsTurn(0.1f, 0.2f) && !manualIsTurn(NAN, 1.0f));
 }
 
-TEST(turns_are_forward_arcs_so_the_tyres_do_not_scrub_sideways) {
-  CHECK(TURN_INNER_SPEED > 0.0f && TURN_INNER_SPEED < 1.0f);
+TEST(turns_never_reverse_the_inside_wheels_the_motors_cannot_spin_the_rover) {
+  CHECK(TURN_INNER_SPEED >= 0.0f && TURN_INNER_SPEED < 1.0f);
 }
 
 TEST(stall_guard_trips_after_the_limit_without_rotation_and_resets_on_release) {
