@@ -180,6 +180,8 @@ TEST(hold_settles_straight_for_a_steadily_leaning_rover) {
 
 TEST(hold_remembers_the_lean_per_direction_and_starts_the_next_run_compensated) {
   HeadingHold h;
+  HoldParams on; on.ff = true;  // the memory is off by default
+  h.setParams(on);
   const float c1 = runHold(h, 6.0f, 60.0f, 8.0f, nullptr, nullptr, +1);
   h.update(0.01f, 0.0f, true, false);  // run ends (button released): the correction is remembered
   CHECK(fabsf(h.remembered(+1) - c1) < 0.05f);
@@ -198,6 +200,8 @@ TEST(hold_remembers_the_lean_per_direction_and_starts_the_next_run_compensated) 
 
 TEST(hold_does_not_remember_short_runs) {
   HeadingHold h;
+  HoldParams on; on.ff = true;
+  h.setParams(on);
   runHold(h, 6.0f, 60.0f, 1.0f, nullptr, nullptr);
   h.update(0.01f, 0.0f, true, false);
   CHECK(h.remembered(+1) == 0.0f);

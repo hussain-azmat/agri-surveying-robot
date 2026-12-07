@@ -92,10 +92,10 @@ struct HoldParams {
   static constexpr float ABS_MAX_C = 0.80f;      // hard ceiling for maxC
   static constexpr float MAX_ERR_DEG = 40.0f;    // anti-windup of the angle term
   bool enabled = true;     // false: no correction at all (to measure the raw veer)
-  bool ff = true;          // start a run with the correction the last run ended with
-  float kp = 0.010f;       // per deg/s of yaw rate
-  float ki = 0.010f;       // per degree turned since the run began
-  float kii = 0.010f;      // per degree-second: removes the steady angle error that kp and ki alone leave
+  bool ff = false;         // start a run with the correction the last run ended with (off: slip jerks on a smooth floor spoil what it learns)
+  float kp = 0.050f;       // per deg/s of yaw rate (bench Dec 2026: the rover steers weakly, about 11 deg/s per unit of correction)
+  float ki = 0.200f;       // per degree turned since the run began
+  float kii = 0.080f;      // per degree-second: removes the steady angle error that kp and ki alone leave
   float maxC = 0.40f;      // never slow a side by more than this fraction
   float settleS = 0.25f;   // let the ramp and the previous move finish before measuring
   // Out-of-range or non-finite values fall back to safe numbers: a typo can only weaken the hold.
