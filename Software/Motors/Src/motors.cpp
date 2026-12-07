@@ -19,6 +19,7 @@ float g_target[W_COUNT] = {0, 0, 0, 0};   // requested speed per wheel, -1..1
 float g_applied[W_COUNT] = {0, 0, 0, 0};  // what the pins currently output (after slew limiting)
 int8_t g_dir[W_COUNT] = {0, 0, 0, 0};     // direction currently driven: -1, 0, +1
 bool g_ready = false;
+volatile float g_turnInner = TURN_INNER_SPEED;  // bench override of the inside-wheel speed in manual left/right
 
 constexpr uint32_t kMaxDuty = (1u << MOTOR_PWM_BITS) - 1;
 
@@ -112,12 +113,18 @@ void motorsSetWheels(const float target[W_COUNT]) {
 }
 
 void motorsDrive(float throttle, float turn, float limit, float manualPower, float holdCorr) {
-  WheelSpeeds s = manualPower > 0.0f ? mixSkidSteerManual(throttle, turn, limit, manualPower)
+  WheelSpeeds s = manualPower > 0.0f ? mixSkidSteerManual(throttle, turn, limit, manualPower, g_turnInner)
                                      : mixSkidSteer(throttle, turn, limit);
   if (manualPower > 0.0f && manualIsStraight(throttle, turn)) s = applyHold(s, holdCorr);
   const float t[W_COUNT] = {s.fl, s.fr, s.rl, s.rr};
   motorsSetWheels(t);
 }
+
+void motorsSetTurnInner(float v) {
+  if (isfinite(v)) g_turnInner = constrain(v, -1.0f, 1.0f);
+}
+
+float motorsTurnInner() { return g_turnInner; }
 
 void motorsStop() {
   for (int w = 0; w < W_COUNT; w++) {

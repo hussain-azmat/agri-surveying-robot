@@ -124,6 +124,21 @@ TEST(manual_is_straight_only_for_a_deliberate_forward_or_back) {
   CHECK(!manualIsStraight(0.2f, 0.0f) && !manualIsStraight(1.0f, 0.55f) && !manualIsStraight(0.0f, 1.0f));
 }
 
+TEST(manual_turn_inner_speed_can_be_overridden_and_garbage_stops_the_rover) {
+  WheelSpeeds a = mixSkidSteerManual(0.0f, 1.0f, 1.0f, 1.0f, 0.2f);  // right turn, inside wheels at 20%
+  CHECK(a.fl == 1.0f && a.rl == 1.0f);
+  CHECK_NEAR(a.fr, 0.2, 1e-6); CHECK_NEAR(a.rr, 0.2, 1e-6);
+  WheelSpeeds b = mixSkidSteerManual(0.0f, -1.0f, 1.0f, 1.0f, -0.5f);  // left turn, inside wheels reversing
+  CHECK(b.fr == 1.0f && b.rr == 1.0f);
+  CHECK_NEAR(b.fl, -0.5, 1e-6);
+  WheelSpeeds c = mixSkidSteerManual(0.0f, 1.0f, 1.0f, 1.0f, 9.0f);  // out of range is clamped
+  CHECK(c.fr == 1.0f && c.fl == 1.0f);
+  WheelSpeeds n = mixSkidSteerManual(0.0f, 1.0f, 1.0f, 1.0f, NAN);
+  CHECK(n.fl == 0.0f && n.fr == 0.0f && n.rl == 0.0f && n.rr == 0.0f);
+  WheelSpeeds s = mixSkidSteerManual(1.0f, 0.0f, 1.0f, 1.0f, 0.2f);  // straight driving ignores it
+  CHECK(s.fl == 1.0f && s.fr == 1.0f);
+}
+
 // ------------------------------------------------------------ stall guard ----
 
 TEST(manual_is_turn_only_when_a_real_turn_is_commanded) {

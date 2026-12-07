@@ -45,16 +45,17 @@ inline WheelSpeeds mixSkidSteer(float throttle, float turn, float limit = 1.0f) 
 //  * Mostly throttle and no real turn (|turn| < 0.3): straight forward or back at full `power`.
 //  * Both (a D-pad diagonal, a joystick within 45 degrees of straight): a normal arc, the two sides scaled so the faster one
 //    is at full `power`; both sides go the same way.
+// `innerSpeed` is TURN_INNER_SPEED unless the bench override (/api/tune) changes it at run time.
 // Commands under 0.3 are ignored. `limit` only matters as a stop (0 = stopped). Auto mode keeps using mixSkidSteer.
-inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, float power) {
+inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, float power, float innerSpeed = TURN_INNER_SPEED) {
   WheelSpeeds w;  // all stopped
-  if (!isfinite(throttle) || !isfinite(turn) || !isfinite(limit) || !isfinite(power)) return w;
+  if (!isfinite(throttle) || !isfinite(turn) || !isfinite(limit) || !isfinite(power) || !isfinite(innerSpeed)) return w;
   if (limit <= 0.0f || power <= 0.0f) return w;
   const float at = fabsf(throttle), as = fabsf(turn);
   if (fmaxf(at, as) < 0.3f) return w;  // small nudges are ignored: only deliberate commands move the rover
   const float p = clampf(power, 0.0f, 1.0f);
   if (as >= at) {  // turn: outside wheels forward, inside wheels slow or stopped
-    const float inner = clampf(TURN_INNER_SPEED, -1.0f, 1.0f) * p;  // negative = inside wheels reverse (a true spin)
+    const float inner = clampf(innerSpeed, -1.0f, 1.0f) * p;  // negative = inside wheels reverse (a true spin)
     if (turn > 0.0f) {  // right: left side is the outside
       w.fl = w.rl = p;
       w.fr = w.rr = inner;
@@ -193,6 +194,9 @@ void motorsBegin();
 // `manualPower` > 0 (manual driving) selects the four-move mode at that wheel speed (see mixSkidSteerManual).
 // `holdCorr` (manual power mode only): heading-hold correction from HeadingHold, applied when the move is straight.
 void motorsDrive(float throttle, float turn, float limit = 1.0f, float manualPower = 0.0f, float holdCorr = 0.0f);
+// Bench override of TURN_INNER_SPEED for manual left/right (clamped to -1..1; NaN ignored). Lost at reboot. For tuning only.
+void motorsSetTurnInner(float v);
+float motorsTurnInner();
 // Direct per-wheel targets in [-1, 1] (FL, FR, RL, RR). Used by drive and by the bench test.
 void motorsSetWheels(const float target[W_COUNT]);
 // Immediate stop: targets AND outputs go to zero this instant (no ramp).

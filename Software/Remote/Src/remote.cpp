@@ -7,6 +7,7 @@
 #include "config.h"
 #include "github_log.h"
 #include "imu.h"
+#include "motors.h"
 #include "ota_github.h"
 #include "path.h"
 #include "safety.h"
@@ -74,6 +75,7 @@ String statusJson() {
     const unsigned r = (unsigned)esp_reset_reason();
     d["rst"] = r < sizeof(kRst) / sizeof(kRst[0]) ? kRst[r] : "OTHER";
   }
+  d["tune"]["inner"] = serialized(String(motorsTurnInner(), 2));  // bench override of the left/right inside-wheel speed
   d["cap"] = serialized(String(s.cfg.maxSpeed, 2));  // the rover's own manual speed cap (page sliders stay below it)
   if (WiFi.status() == WL_CONNECTED) d["rssi"] = WiFi.RSSI();
 
@@ -187,6 +189,18 @@ void registerRoutes() {
     if (stateSnapshot().mode != Mode::MANUAL) return reply(false, "not in manual mode");
     stateDrive(server.arg("t").toFloat(), server.arg("s").toFloat());
     server.send(204);
+  });
+  // Bench tuning of the left/right turn: the inside wheels run at `inner` (-1..1) of full power. `reset=1` restores the default.
+  // Allowed any time (it only reshapes manual turns, the motors still follow the stall guard and the safety layer); lost at reboot.
+  server.on("/api/tune", HTTP_POST, []() {
+    if (!guard()) return;
+    if (server.hasArg("reset")) motorsSetTurnInner(TURN_INNER_SPEED);
+    else if (server.hasArg("inner")) {
+      const float v = server.arg("inner").toFloat();
+      if (!isfinite(v) || v < -1.0f || v > 1.0f) return reply(false, "inner must be between -1 and 1");
+      motorsSetTurnInner(v);
+    }
+    reply(true, String("turn inner speed ") + String(motorsTurnInner(), 2));
   });
   server.on("/api/hb", HTTP_POST, []() {
     if (!guard()) return;
