@@ -257,6 +257,8 @@ void motorsDrive(float throttle, float turn, float limit = 1.0f, float manualPow
 // Bench override of TURN_INNER_SPEED for manual left/right (clamped to -1..1; NaN ignored). Lost at reboot. For tuning only.
 void motorsSetTurnInner(float v);
 float motorsTurnInner();
+void motorsSetRampDown(float x);  // slow-down ramp = x times the speed-up ramp, 0.2..10 (bench tuning, lost at reboot)
+float motorsRampDown();
 // Live heading-hold parameters (set by /api/tune, read by the control task each tick). Lost at reboot.
 void holdSetParams(const HoldParams& p);
 HoldParams holdGetParams();

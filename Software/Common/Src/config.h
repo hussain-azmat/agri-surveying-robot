@@ -15,7 +15,7 @@
 // Bump this to release. CI (.github/workflows/build-firmware.yml) compiles the
 // sketch and publishes ota/version.txt + ota/firmware.bin when it is NEWER than
 // the version currently in ota/version.txt. Format: MAJOR.MINOR.PATCH
-#define FW_VERSION "0.5.6"
+#define FW_VERSION "0.5.7"
 
 // ---- GitHub repo used for OTA, config, paths and logs (non-secret) ---------
 // Can be overridden at runtime from the setup page.
@@ -112,6 +112,7 @@ constexpr uint32_t MOTOR_PWM_HZ = 10000;
 constexpr uint8_t MOTOR_PWM_BITS = 10;
 constexpr float MOTOR_MIN_DUTY = 0.18f;    // below this the GA25-370 will not turn; BENCH-CALIBRATE
 constexpr float MOTOR_RAMP_PER_S = 2.5f;   // slew limit (1.0 = full scale); stop is always immediate
+constexpr float MOTOR_RAMP_DOWN_X = 3.0f;  // slowing toward zero runs this many times faster than speeding up (tunable live via /api/tune rampdn)
 // A wheel that is told to reverse is first brought to zero, then held at zero for this long so it can coast down before the opposite
 // PWM starts. Braking a motor that is still spinning at full speed draws a big current spike (4 wheels at once can brown the ESP32 out).
 constexpr float REVERSE_PAUSE_S = 0.15f;

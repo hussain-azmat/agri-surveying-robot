@@ -79,6 +79,7 @@ String statusJson() {
     const HoldParams hp = holdGetParams();
     JsonObject t = d["tune"].to<JsonObject>();
     t["inner"] = serialized(String(motorsTurnInner(), 2));
+    t["rampdn"] = serialized(String(motorsRampDown(), 2));
     t["hold"] = hp.enabled;
     t["ff"] = hp.ff;
     t["kp"] = serialized(String(hp.kp, 4));
@@ -207,17 +208,24 @@ void registerRoutes() {
   // Bench tuning, live and lost at reboot (nothing here can make the rover less safe: the stall guard, the stop logic and the
   // clamps in HoldParams::sanitized() still apply). `reset=1` restores every default.
   //   inner=-1..1   inside-wheel speed in left/right turns
+  //   rampdn=0.2..10   slow-down ramp as a multiple of the speed-up ramp (stop on release)
   //   hold=0|1 ff=0|1 kp= ki= kii= maxc= settle=   the gyro heading hold for straight driving (see HoldParams in motors.h)
   server.on("/api/tune", HTTP_POST, []() {
     if (!guard()) return;
     if (server.hasArg("reset")) {
       motorsSetTurnInner(TURN_INNER_SPEED);
+      motorsSetRampDown(MOTOR_RAMP_DOWN_X);
       holdSetParams(HoldParams());
     } else {
       if (server.hasArg("inner")) {
         const float v = server.arg("inner").toFloat();
         if (!isfinite(v) || v < -1.0f || v > 1.0f) return reply(false, "inner must be between -1 and 1");
         motorsSetTurnInner(v);
+      }
+      if (server.hasArg("rampdn")) {
+        const float v = server.arg("rampdn").toFloat();
+        if (!isfinite(v) || v < 0.2f || v > 10.0f) return reply(false, "rampdn must be between 0.2 and 10");
+        motorsSetRampDown(v);
       }
       HoldParams h = holdGetParams();
       if (server.hasArg("hold")) h.enabled = server.arg("hold").toInt() != 0;

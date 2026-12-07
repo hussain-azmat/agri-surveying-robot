@@ -22,6 +22,7 @@ int8_t g_lastMove[W_COUNT] = {0, 0, 0, 0};          // direction each wheel last
 float g_sinceZero[W_COUNT] = {9, 9, 9, 9};          // seconds each wheel has been at zero
 bool g_ready = false;
 HoldParams g_holdParams;                        // live heading-hold tuning (see HoldParams)
+volatile float g_rampDownX = MOTOR_RAMP_DOWN_X;  // bench override of the slow-down ramp factor
 volatile float g_turnInner = TURN_INNER_SPEED;  // bench override of the inside-wheel speed in manual left/right
 
 constexpr uint32_t kMaxDuty = (1u << MOTOR_PWM_BITS) - 1;
@@ -129,6 +130,12 @@ void motorsSetTurnInner(float v) {
 
 float motorsTurnInner() { return g_turnInner; }
 
+void motorsSetRampDown(float x) {
+  if (isfinite(x)) g_rampDownX = constrain(x, 0.2f, 10.0f);
+}
+
+float motorsRampDown() { return g_rampDownX; }
+
 void holdSetParams(const HoldParams& p) { g_holdParams = p.sanitized(); }
 
 HoldParams holdGetParams() { return g_holdParams; }
@@ -155,7 +162,7 @@ void motorsUpdate(float dt) {
     // Ramp only when speeding up; a reduction toward zero is applied at 3x the rate so a "stop"
     // from a joystick is crisp but never an instant current spike from full-speed reversal.
     const bool slowing = fabsf(tgt) < fabsf(g_applied[w]);
-    const float lim = slowing ? step * 3.0f : step;
+    const float lim = slowing ? step * g_rampDownX : step;
     if (fabsf(diff) <= lim) g_applied[w] = tgt;
     else g_applied[w] += diff > 0 ? lim : -lim;
     if (g_applied[w] != 0.0f) {
