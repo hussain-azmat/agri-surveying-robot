@@ -131,6 +131,7 @@ TEST(straight_scale_only_changes_straight_driving) {
 
 TEST(hold_waits_to_settle_then_follows_the_yaw_rate_and_resets) {
   HeadingHold h;
+  h.setTrim(0.0f, 0.0f);
   CHECK(h.update(0.01f, 10.0f, true, true) == 0.0f);  // inside the settle time
   float c = 0;
   for (int i = 0; i < 100; i++) c = h.update(0.01f, 5.0f, true, true);  // 1 s of 5 deg/s clockwise
@@ -138,9 +139,11 @@ TEST(hold_waits_to_settle_then_follows_the_yaw_rate_and_resets) {
   CHECK(h.update(0.01f, 5.0f, true, false) == 0.0f);  // a stop or a turn resets it
   CHECK(h.update(0.01f, 5.0f, true, true) == 0.0f);   // and it has to settle again
   HeadingHold g;
+  g.setTrim(0.0f, 0.0f);
   for (int i = 0; i < 100; i++) g.update(0.01f, -5.0f, true, true);
   CHECK(g.correction() < 0.0f);
   HeadingHold z;
+  z.setTrim(0.0f, 0.0f);
   for (int i = 0; i < 100; i++) z.update(0.01f, 5.0f, false, true);  // IMU not answering: no correction
   CHECK(z.correction() == 0.0f);
 }
@@ -206,6 +209,7 @@ TEST(hold_settles_straight_for_a_steadily_leaning_rover) {
 
 TEST(hold_remembers_the_lean_per_direction_and_starts_the_next_run_compensated) {
   HeadingHold h;
+  h.setTrim(0.0f, 0.0f);
   HoldParams on; on.ff = true;  // the memory is off by default
   h.setParams(on);
   const float c1 = runHold(h, 6.0f, 60.0f, 8.0f, nullptr, nullptr, +1);
@@ -217,6 +221,7 @@ TEST(hold_remembers_the_lean_per_direction_and_starts_the_next_run_compensated) 
   CHECK(fabsf(first - h.remembered(+1)) < 1e-4f);
   // with the memory switched off the first tick is zero
   HeadingHold g;
+  g.setTrim(0.0f, 0.0f);
   HoldParams p; p.ff = false;
   g.setParams(p);
   runHold(g, 6.0f, 60.0f, 8.0f, nullptr, nullptr);
@@ -226,6 +231,7 @@ TEST(hold_remembers_the_lean_per_direction_and_starts_the_next_run_compensated) 
 
 TEST(hold_does_not_remember_short_runs) {
   HeadingHold h;
+  h.setTrim(0.0f, 0.0f);
   HoldParams on; on.ff = true;
   h.setParams(on);
   runHold(h, 6.0f, 60.0f, 1.0f, nullptr, nullptr);
@@ -263,6 +269,7 @@ TEST(hold_falls_back_to_the_learned_trim_when_the_gyro_is_lost) {
 
 TEST(hold_with_no_trim_and_no_gyro_applies_nothing_and_a_nan_rate_counts_as_lost) {
   HeadingHold h;
+  h.setTrim(0.0f, 0.0f);
   float c = 1;
   for (int i = 0; i < 100; i++) c = h.update(0.01f, NAN, true, true);
   CHECK(c == 0.0f && h.mode() == HOLD_TRIM);
@@ -306,6 +313,13 @@ TEST(hold_remembers_the_starting_heading_across_stops_until_a_turn_or_a_long_idl
   for (int i = 0; i < 100; i++) g.update(0.01f, 4.0f, true, true);
   for (int i = 0; i < 6100; i++) g.update(0.01f, 0.0f, true, false);   // 61 s idle
   CHECK(g.errorDeg() == 0.0f);
+}
+
+TEST(a_fresh_hold_starts_a_run_already_compensated_with_the_seeded_trim) {
+  HeadingHold f, b;
+  CHECK_NEAR(f.update(0.01f, 0.0f, true, true, +1), HOLD_TRIM_FWD_SEED, 1e-6);
+  CHECK_NEAR(b.update(0.01f, 0.0f, true, true, -1), HOLD_TRIM_BACK_SEED, 1e-6);
+  CHECK(HoldParams().ff && HoldParams().kp > 0.05f && HoldParams().maxC >= 0.8f);
 }
 
 TEST(reversal_brakes_first_then_pauses_then_goes) {

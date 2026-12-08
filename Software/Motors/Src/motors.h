@@ -95,11 +95,11 @@ struct HoldParams {
   static constexpr float ABS_MAX_C = 0.80f;      // hard ceiling for maxC
   static constexpr float MAX_ERR_DEG = 40.0f;    // anti-windup of the angle term
   bool enabled = true;     // false: no correction at all (to measure the raw veer)
-  bool ff = false;         // start a run with the correction the last run ended with (off: slip jerks on a smooth floor spoil what it learns)
-  float kp = 0.050f;       // per deg/s of yaw rate (bench Dec 2026: the rover steers weakly, about 11 deg/s per unit of correction)
+  bool ff = true;          // start a run with the learned trim, so the rover is already compensated when it starts to drift
+  float kp = 0.120f;       // per deg/s of yaw rate (bench Dec 2026: 0.05 reacted too slowly; the rover steers weakly, ~8 deg/s per unit)
   float ki = 0.200f;       // per degree turned since the run began
   float kii = 0.080f;      // per degree-second: removes the steady angle error that kp and ki alone leave
-  float maxC = 0.40f;      // never slow a side by more than this fraction
+  float maxC = 0.80f;      // the rover needs up to ~0.7 to go straight at full throttle on marble
   float settleS = 0.25f;   // let the ramp and the previous move finish before measuring
   // Out-of-range or non-finite values fall back to safe numbers: a typo can only weaken the hold.
   HoldParams sanitized() const {
@@ -175,6 +175,7 @@ struct HeadingHold {
   void breakAnchor() { err_ = 0.0f; errI_ = 0.0f; }
   HoldMode mode() const { return mode_; }
   float remembered(int dir) const { return trim_[dir >= 0 ? 0 : 1]; }
+  void setTrim(float fwd, float back) { trim_[0] = fwd; trim_[1] = back; learned_[0] = learned_[1] = false; }  // tests / re-seeding
  private:
   void endRun() {
     // Learn the steady correction this direction needs, only from a clean (gyro healthy throughout) run of useful length.
@@ -188,7 +189,7 @@ struct HeadingHold {
   }
   HoldParams p_;
   float t_ = 0, err_ = 0, errI_ = 0, c_ = 0, avg_ = 0, lost_ = 0, idle_ = 0;
-  float trim_[2] = {0, 0};  // learned correction: [0] forward, [1] back
+  float trim_[2] = {HOLD_TRIM_FWD_SEED, HOLD_TRIM_BACK_SEED};  // learned correction: [0] forward, [1] back (seeded, see config.h)
   bool learned_[2] = {false, false};
   bool cleanRun_ = true;
   HoldMode mode_ = HOLD_OFF;
