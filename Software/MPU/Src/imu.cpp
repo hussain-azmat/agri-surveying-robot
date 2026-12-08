@@ -47,6 +47,8 @@ float g_rateLp = 0;
 float g_noise = 0;
 uint32_t g_lastGoodMs = 0, g_lastRecoverMs = 0;
 int g_failStreak = 0;
+uint8_t g_lastRaw[14] = {};  // previous burst: a live sensor never repeats a whole 14-byte burst
+int g_sameStreak = 0;
 bool g_present = false;
 volatile bool g_calRequested = false;
 
@@ -223,6 +225,25 @@ void imuUpdate(float dt) {
     if (++g_failStreak >= 5) {
       g_imu.ok = false;  // the safety layer sees this and stops AUTO driving
       serialLog("ERROR", "IMU lost: it stopped answering on the I2C bus");
+    }
+    return;
+  }
+  // A live MPU6050 never returns the same 14 bytes twice in a row (the gyro noise alone changes them). All-0x00/all-0xFF is a
+  // stuck bus. Either one is a dead sensor even though the read "succeeded": count it like a failed read.
+  bool allSame = true, allFF = true, all00 = true;
+  for (int i = 0; i < 14; i++) {
+    if (raw[i] != g_lastRaw[i]) allSame = false;
+    if (raw[i] != 0xFF) allFF = false;
+    if (raw[i] != 0x00) all00 = false;
+    g_lastRaw[i] = raw[i];
+  }
+  g_sameStreak = allSame ? g_sameStreak + 1 : 0;
+  if (allFF || all00 || g_sameStreak >= 20) {
+    g_imu.errors++;
+    if (++g_failStreak >= 5 || g_sameStreak >= 20) {
+      g_imu.ok = false;
+      g_sameStreak = 0;
+      serialLog("ERROR", "IMU lost: the sensor returns frozen or empty data");
     }
     return;
   }

@@ -98,6 +98,7 @@ struct RoverState {
   float straightS = 0;
   float holdC = 0;        // heading-hold correction in use (+ = slowing the left side going forward), see HeadingHold
   float holdErrDeg = 0;   // angle turned since the straight run began
+  uint8_t holdMode = 0;   // HoldMode: 0 off, 1 gyro closed loop, 2 trim only (the gyro is lost)
 
   bool recording = false;
   uint16_t recPoints = 0;

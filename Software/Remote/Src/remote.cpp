@@ -91,6 +91,7 @@ String statusJson() {
     JsonObject ho = d["hold"].to<JsonObject>();
     ho["c"] = serialized(String(s.holdC, 3));
     ho["err"] = serialized(String(s.holdErrDeg, 2));
+    ho["m"] = s.holdMode;
   }
   d["cap"] = serialized(String(s.cfg.maxSpeed, 2));  // the rover's own manual speed cap (page sliders stay below it)
   if (WiFi.status() == WL_CONNECTED) d["rssi"] = WiFi.RSSI();

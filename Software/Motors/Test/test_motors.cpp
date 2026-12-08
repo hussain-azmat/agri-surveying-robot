@@ -233,6 +233,63 @@ TEST(hold_does_not_remember_short_runs) {
   CHECK(h.remembered(+1) == 0.0f);
 }
 
+TEST(hold_rides_out_a_short_gyro_dropout_by_holding_the_last_correction) {
+  HeadingHold h;
+  float c = 0;
+  for (int i = 0; i < 100; i++) c = h.update(0.01f, 5.0f, true, true);  // 1 s healthy, correction built up
+  CHECK(c > 0.0f && h.mode() == HOLD_GYRO);
+  float d = 0;
+  for (int i = 0; i < 20; i++) d = h.update(0.01f, 0.0f, false, true);  // 0.2 s dropout (< IMU_GRACE_S)
+  CHECK(d == c && h.mode() == HOLD_GYRO);
+  float e = h.update(0.01f, 5.0f, true, true);  // back: closed loop continues, no jump
+  CHECK(fabsf(e - c) < 0.05f);
+}
+
+TEST(hold_falls_back_to_the_learned_trim_when_the_gyro_is_lost) {
+  HeadingHold h;
+  const float lean = runHold(h, 6.0f, 60.0f, 8.0f, nullptr, nullptr, +1);  // a clean run teaches the forward trim
+  h.update(0.01f, 0.0f, true, false);
+  const float trim = h.remembered(+1);
+  CHECK(fabsf(trim - lean) < 0.05f && trim > 0.0f);
+  float c = 0;
+  for (int i = 0; i < 100; i++) c = h.update(0.01f, 0.0f, false, true, +1);  // the gyro is dead for the whole run
+  CHECK(h.mode() == HOLD_TRIM);
+  CHECK_NEAR(c, trim, 1e-6);
+  // not learned from a run with a dropout: the trim stays what the clean run taught
+  h.update(0.01f, 0.0f, true, false);
+  CHECK_NEAR(h.remembered(+1), trim, 1e-6);
+  CHECK(h.mode() == HOLD_OFF);
+}
+
+TEST(hold_with_no_trim_and_no_gyro_applies_nothing_and_a_nan_rate_counts_as_lost) {
+  HeadingHold h;
+  float c = 1;
+  for (int i = 0; i < 100; i++) c = h.update(0.01f, NAN, true, true);
+  CHECK(c == 0.0f && h.mode() == HOLD_TRIM);
+  CHECK(isfinite(c));
+}
+
+TEST(hold_restarts_its_angle_when_the_gyro_comes_back) {
+  HeadingHold h;
+  for (int i = 0; i < 100; i++) h.update(0.01f, 8.0f, true, true);  // builds a 8 degree error
+  CHECK(h.errorDeg() > 5.0f);
+  for (int i = 0; i < 60; i++) h.update(0.01f, 0.0f, false, true);  // 0.6 s lost: into TRIM
+  CHECK(h.mode() == HOLD_TRIM && h.errorDeg() == 0.0f);
+  h.update(0.01f, 0.0f, true, true);
+  CHECK(h.mode() == HOLD_GYRO && fabsf(h.errorDeg()) < 0.1f);
+}
+
+TEST(hold_later_runs_blend_into_the_trim_instead_of_replacing_it) {
+  HeadingHold h;
+  runHold(h, 6.0f, 60.0f, 8.0f, nullptr, nullptr, +1);
+  h.update(0.01f, 0.0f, true, false);
+  const float first = h.remembered(+1);
+  runHold(h, 0.0f, 60.0f, 8.0f, nullptr, nullptr, +1);  // a run with no lean at all
+  h.update(0.01f, 0.0f, true, false);
+  const float second = h.remembered(+1);
+  CHECK(second < first && second > 0.0f);  // moved toward zero, but not all the way
+}
+
 TEST(reversal_brakes_first_then_pauses_then_goes) {
   const float P = 0.15f;
   CHECK(reverseGate(-1.0f, 1.0f, 1, 0.0f, P) == 0.0f);   // moving forward, told to reverse: brake to zero first

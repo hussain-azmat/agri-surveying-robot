@@ -301,6 +301,7 @@ void controlTask(void*) {
   ImuWindow imuWin;            // raw IMU readings averaged between two log rows
   StraightMonitor straight;    // veer from a straight line while no turn is commanded
   HeadingHold hold;            // gyro correction that keeps straight manual driving straight
+  HoldMode holdModePrev = HOLD_OFF;
   bool straightWas = false;    // the last manual command was straight: the PID keeps steering while the rover slows to a stop
   int straightDir = 1;
   StallGuard stall;            // cuts the motors when a commanded turn does not rotate the rover
@@ -376,6 +377,11 @@ void controlTask(void*) {
     if (!straightCmd && !slowing) straightWas = false;
     hold.setParams(holdGetParams());
     const float holdC = hold.update(dt, im.yawRateDps, im.ok, straightCmd || slowing, straightCmd ? straightDir : (slowing ? straightDir : 1));
+    if (hold.mode() != holdModePrev) {
+      if (hold.mode() == HOLD_TRIM) serialLog("WARN", "heading hold: gyro lost, driving on the learned trim only (open loop)");
+      else if (holdModePrev == HOLD_TRIM && hold.mode() == HOLD_GYRO) serialLog("INFO", "heading hold: gyro back, closed loop again");
+      holdModePrev = hold.mode();
+    }
     const bool turnActive = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL && manualIsTurn(s.cmdThrottle, s.cmdTurn);
     const bool stalled = stall.update(dt, im.yawRateDps, im.ok, turnActive);
     if (stalled && !stallLogged) serialLog("WARN", "turn stalled (no rotation for %.1f s): motors cut until the button is released", (double)StallGuard::LIMIT_S);
@@ -463,6 +469,7 @@ void controlTask(void*) {
       g_state.straightS = straight.straightS();
       g_state.holdC = hold.correction();
       g_state.holdErrDeg = hold.errorDeg();
+      g_state.holdMode = (uint8_t)hold.mode();
       g_state.follow = fs;
       motorsGetApplied(g_state.wheel);
       g_state.recPoints = (uint16_t)pathRecCount();
