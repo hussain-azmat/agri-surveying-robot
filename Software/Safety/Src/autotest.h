@@ -79,7 +79,8 @@ class AutoTest {
         return o;
       case AtState::DONE:
       case AtState::ABORTED:
-        o.disarm = needDisarm_ || in.armed;
+        // Disarm ONCE when the test ends, then leave the rover alone: the page can arm and drive it again.
+        o.disarm = needDisarm_ && in.armed;
         needDisarm_ = false;
         return o;
       case AtState::WAIT_READY:

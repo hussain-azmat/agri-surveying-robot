@@ -171,3 +171,15 @@ TEST(autotest_aborts_when_the_wheels_never_get_power) {
   CHECK(std::string(t.reason()) == "no motor output");
   CHECK(disarmed || t.step(0.01f, in).disarm);
 }
+
+TEST(autotest_leaves_the_rover_alone_after_it_ended) {
+  AutoTest t;
+  t.enable();
+  t.abort("test");
+  AtIn in;
+  in.armed = true;
+  CHECK(t.step(0.01f, in).disarm);   // the end-of-test disarm, once
+  CHECK(!t.step(0.01f, in).disarm);  // then a person can arm and drive it again
+  in.armed = true;
+  for (int i = 0; i < 100; i++) CHECK(!t.step(0.01f, in).disarm);
+}
