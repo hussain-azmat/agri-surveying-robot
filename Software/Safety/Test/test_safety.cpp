@@ -71,6 +71,20 @@ TEST(safety_timeouts_survive_millis_wraparound) {
   CHECK(!safetyEvaluate(in, p, &m).allowMotion);
 }
 
+TEST(safety_command_stamped_after_the_clock_read_is_fresh) {
+  // The auto test (control task) stamps a command a few ms AFTER the tick read millis(): the command is "in the future".
+  // That must count as fresh, not as a ~49-day-old timeout (v0.5.14 bug: the wheels never got power).
+  SafetyParams p;
+  SafetyMemory m;
+  SafetyInput in = armedManual();
+  in.nowMs = 10000;
+  in.lastCmdMs = 10003;
+  in.lastHbMs = 10003;
+  CHECK(safetyEvaluate(in, p, &m).allowMotion);
+  in.lastCmdMs = 10000 + 2000;  // even well ahead
+  CHECK(safetyEvaluate(in, p, &m).allowMotion);
+}
+
 TEST(safety_auto_link_loss_disarms) {
   SafetyParams p;
   SafetyMemory m;

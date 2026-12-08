@@ -157,3 +157,17 @@ TEST(autotest_busy_covers_the_whole_test_and_abort_is_sticky) {
   s.t.abort("second");
   CHECK(std::string(s.t.reason()) == "user");  // the first reason sticks
 }
+
+TEST(autotest_aborts_when_the_wheels_never_get_power) {
+  AutoTest t;
+  t.enable();
+  AtIn in;
+  in.ready = true; in.imuOk = true; in.armed = false; in.wheelsOn = false;
+  for (int i = 0; i < 4000 && t.state() != AtState::FWD; i++) { in.armed = t.running(); t.step(0.01f, in); }
+  CHECK(t.state() == AtState::FWD);
+  bool disarmed = false;
+  for (int i = 0; i < 400 && t.state() == AtState::FWD; i++) { in.armed = true; if (t.step(0.01f, in).disarm) disarmed = true; }
+  CHECK(t.state() == AtState::ABORTED);
+  CHECK(std::string(t.reason()) == "no motor output");
+  CHECK(disarmed || t.step(0.01f, in).disarm);
+}

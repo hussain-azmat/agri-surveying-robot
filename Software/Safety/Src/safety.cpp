@@ -2,7 +2,9 @@
 
 namespace {
 // Wrap-safe "a happened more than `ms` ago".
-inline bool olderThan(uint32_t now, uint32_t then, uint32_t ms) { return (uint32_t)(now - then) > ms; }
+// A timestamp a few ms in the FUTURE (another task stamped it after this tick read the clock) is "not older": the signed difference
+// is negative. Unsigned subtraction would wrap to ~49 days and look like a timeout.
+inline bool olderThan(uint32_t now, uint32_t then, uint32_t ms) { return (int32_t)(now - then) > (int32_t)ms; }
 }  // namespace
 
 SafetyOutput safetyEvaluate(const SafetyInput& in, const SafetyParams& p, SafetyMemory* mem) {
@@ -426,6 +428,12 @@ void controlTask(void*) {
       ai.imuOk = im.ok;
       ai.armed = s.mode == Mode::MANUAL;
       ai.headingErrDeg = hold.errorDeg();
+      {
+        float ap[W_COUNT];
+        motorsGetApplied(ap);
+        ai.wheelsOn = false;
+        for (int k = 0; k < W_COUNT; k++) if (fabsf(ap[k]) > 0.05f) ai.wheelsOn = true;
+      }
       const AtOut ao = g_at.step(dt, ai);
       if (ao.wantArm) {
         const char* why = "";

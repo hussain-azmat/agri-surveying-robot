@@ -21,6 +21,7 @@ struct AtIn {
   bool imuOk = false;        // gyro answering right now
   bool armed = false;        // the rover is in MANUAL mode
   float headingErrDeg = 0;   // angle from the heading the test started on (the heading PID's anchor error)
+  bool wheelsOn = true;      // the motor outputs are actually non-zero (false while commanded = nothing is driving the wheels)
 };
 
 struct AtOut {
@@ -116,6 +117,14 @@ class AutoTest {
     t_ += dt;
     totalS_ += dt;
     o.drive = true;
+    // Driving legs must move the wheels. If the outputs stay at zero (a safety stop, a wiring or power fault) the test is
+    // pointless and the rover is not doing what it was told: end it with a clear reason instead of idling through the schedule.
+    if ((state_ == AtState::FWD || state_ == AtState::BACK) && !in.wheelsOn) {
+      noDriveS_ += dt;
+      if (noDriveS_ > 2.0f) { abort("no motor output"); o.disarm = true; needDisarm_ = false; return o; }
+    } else {
+      noDriveS_ = 0;
+    }
     switch (state_) {
       case AtState::FWD:
         o.throttle = +1.0f;
@@ -166,7 +175,7 @@ class AutoTest {
 
   AtState state_ = AtState::OFF;
   const char* reason_ = "";
-  float t_ = 0, waitS_ = 0, stableS_ = 0, totalS_ = 0, armWaitS_ = 0;
+  float t_ = 0, waitS_ = 0, stableS_ = 0, totalS_ = 0, armWaitS_ = 0, noDriveS_ = 0;
   float legS_ = AUTOTEST_LEG_START_S;
   uint16_t cycle_ = 0;
   bool everArmed_ = false, needDisarm_ = false;
