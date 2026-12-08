@@ -148,9 +148,18 @@ String jsonEscape(const String& s) {
   return o;
 }
 
+// Drive commands arrive over WiFi and a gap of more than 500 ms stops the rover (safety), so the radio must never doze:
+// with the default modem-sleep the rover only wakes for beacons and delivery stalls for 0.3-2.5 s (bench Dec 2026), which
+// made the rover stop-and-go in the middle of straight runs. Full power, no power-save.
+void tuneRadio() {
+  WiFi.setSleep(false);
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);
+}
+
 void startAp(bool captive) {
   if (!g_apOn) {
     WiFi.mode(WIFI_AP_STA);
+    tuneRadio();
     // The password protects the rover's own network; see the access-code notes in wifi_manager.h.
     WiFi.softAP(apSsid().c_str(), accessCode().c_str());
     g_apOn = true;
@@ -174,11 +183,13 @@ void stopAp() {
     WiFi.softAPdisconnect(true);
     g_apOn = false;
     WiFi.mode(WIFI_STA);
+    tuneRadio();
   }
 }
 
 void startConnecting() {
   WiFi.mode(g_apOn ? WIFI_AP_STA : WIFI_STA);
+  tuneRadio();
   WiFi.begin(wifiSsid().c_str(), wifiPass().c_str());
   setState(NetState::CONNECTING);
 }
