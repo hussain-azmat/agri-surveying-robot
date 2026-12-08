@@ -122,6 +122,7 @@ struct HeadingHold {
   static constexpr float AVG_TAU_S = 0.5f;    // smoothing of the correction that is learned at the end of a run
   static constexpr float LEARN_MIN_S = 1.5f;  // shorter runs are not learned
   static constexpr float IMU_GRACE_S = 0.3f;  // a gyro dropout shorter than this is ridden out (the last correction is held)
+  static constexpr float TRIM_FADE_S = 1.0f;  // the trim fades in over the start of a run: the natural drift grows with speed, so full trim while the wheels are still speeding up over-steers
   static constexpr float ANCHOR_KEEP_S = 60.0f;  // the remembered heading is forgotten after this long without driving
   void setParams(const HoldParams& p) { p_ = p.sanitized(); }
   const HoldParams& params() const { return p_; }
@@ -154,7 +155,7 @@ struct HeadingHold {
     }
     lost_ = 0.0f;
     mode_ = HOLD_GYRO;
-    const float ff = p_.ff ? trim_[idx_] : 0.0f;
+    const float ff = p_.ff ? trim_[idx_] * fminf(1.0f, t_ / TRIM_FADE_S) : 0.0f;
     if (t_ < p_.settleS) {
       c_ = clampf(ff, -p_.maxC, p_.maxC);
     } else {

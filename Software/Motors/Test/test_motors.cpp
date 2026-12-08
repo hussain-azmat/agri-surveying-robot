@@ -216,8 +216,10 @@ TEST(hold_remembers_the_lean_per_direction_and_starts_the_next_run_compensated) 
   h.update(0.01f, 0.0f, true, false);  // run ends (button released): the correction is remembered
   CHECK(fabsf(h.remembered(+1) - c1) < 0.05f);
   CHECK(h.remembered(-1) == 0.0f);   // reversing is its own memory
-  // a new run: the first tick already carries the remembered correction
-  const float first = h.update(0.01f, 0.0f, true, true, +1);
+  // a new run: the remembered correction fades in over the first second, then carries fully
+  h.breakAnchor();  // (the carried heading error would add its own correction)
+  float first = 0;
+  for (int i = 0; i < 110; i++) first = h.update(0.01f, 0.0f, true, true, +1);
   CHECK(fabsf(first - h.remembered(+1)) < 1e-4f);
   // with the memory switched off the first tick is zero
   HeadingHold g;
@@ -317,8 +319,12 @@ TEST(hold_remembers_the_starting_heading_across_stops_until_a_turn_or_a_long_idl
 
 TEST(a_fresh_hold_starts_a_run_already_compensated_with_the_seeded_trim) {
   HeadingHold f, b;
-  CHECK_NEAR(f.update(0.01f, 0.0f, true, true, +1), HOLD_TRIM_FWD_SEED, 1e-6);
-  CHECK_NEAR(b.update(0.01f, 0.0f, true, true, -1), HOLD_TRIM_BACK_SEED, 1e-6);
+  float cf = 0, cb = 0;
+  const float first = f.update(0.01f, 0.0f, true, true, +1);
+  CHECK(first > 0.0f && first < 0.1f * HOLD_TRIM_FWD_SEED);  // fading in: tiny at the very start
+  for (int i = 0; i < 120; i++) { cf = f.update(0.01f, 0.0f, true, true, +1); cb = b.update(0.01f, 0.0f, true, true, -1); }
+  CHECK_NEAR(cf, HOLD_TRIM_FWD_SEED, 1e-4);   // full trim after the fade
+  CHECK_NEAR(cb, HOLD_TRIM_BACK_SEED, 1e-4);
   CHECK(HoldParams().ff && HoldParams().kp > 0.05f && HoldParams().maxC >= 0.8f);
 }
 
