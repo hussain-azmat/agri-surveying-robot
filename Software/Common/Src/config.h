@@ -15,7 +15,7 @@
 // Bump this to release. CI (.github/workflows/build-firmware.yml) compiles the
 // sketch and publishes ota/version.txt + ota/firmware.bin when it is NEWER than
 // the version currently in ota/version.txt. Format: MAJOR.MINOR.PATCH
-#define FW_VERSION "0.5.13"
+#define FW_VERSION "0.5.14"
 
 // ---- GitHub repo used for OTA, config, paths and logs (non-secret) ---------
 // Can be overridden at runtime from the setup page.
@@ -115,6 +115,17 @@ constexpr float MOTOR_RAMP_PER_S = 2.5f;   // slew limit (1.0 = full scale); sto
 constexpr float STRAIGHT_SCALE = 0.70f;
 constexpr float HOLD_TRIM_FWD_SEED = 0.65f;   // measured Dec 2026: the correction this rover needs to go straight forward / back at STRAIGHT_SCALE
 constexpr float HOLD_TRIM_BACK_SEED = 0.40f;  // (the real trim is learned from every clean run and replaces the seed after the first one)    // straight manual driving runs at this fraction of full power, so the heading PID can speed a side up as well as slow it (tunable: /api/tune base)
+// ---- Stand-alone forward/back test (autotest.h): no network, starts by itself after a cold power-on when it has been enabled ----
+constexpr float AUTOTEST_COUNTDOWN_S = 30.0f;        // after the gyro is ready: time to walk away (LED blinks fast)
+constexpr float AUTOTEST_READY_TIMEOUT_S = 180.0f;   // gyro not calibrated by then: give up (rover never moves)
+constexpr float AUTOTEST_LEG_START_S = 2.0f;         // first forward and back legs
+constexpr float AUTOTEST_LEG_STEP_S = 1.0f;          // every cycle's legs are this much longer ...
+constexpr float AUTOTEST_LEG_MAX_S = 8.0f;           // ... up to this (about 3-4 m on the road at STRAIGHT_SCALE)
+constexpr float AUTOTEST_PAUSE_S = 5.0f;             // standing still between legs
+constexpr float AUTOTEST_TOTAL_S = 600.0f;           // 10 minutes; the last cycle that fits is the last
+constexpr float AUTOTEST_MAX_HEADING_ERR_DEG = 25.0f; // further off the starting heading than this: something is wrong, stop
+constexpr int AUTOTEST_MAX_RECORDS = 100;
+
 constexpr float MOTOR_RAMP_DOWN_X = 10.0f; // slowing toward zero runs this many times faster than speeding up (tunable live via /api/tune rampdn). Bench Dec 2026: a quick stop leaves no yaw swing (+0.0 deg), the default 3 left +0.2, 1.0 left +0.6
 // A wheel that is told to reverse is first brought to zero, then held at zero for this long so it can coast down before the opposite
 // PWM starts. Braking a motor that is still spinning at full speed draws a big current spike (4 wheels at once can brown the ESP32 out).

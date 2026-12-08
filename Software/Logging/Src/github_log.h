@@ -90,4 +90,8 @@ void logEvent(const RoverState& s, const char* event);
 void logFlush();
 void logService(bool online, bool idle);
 LogStatus logStatus();
+// Field retrieval without internet (all only while DISARMED -- the caller checks):
+uint32_t logFreeBytes();       // flash left for log files
+void logRotateNow();           // close the file being written and queue it, so it can be downloaded
+bool logClearAll();            // delete every queued log file (download them first!) and start the sequence over
 #endif

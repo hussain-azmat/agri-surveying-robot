@@ -510,6 +510,35 @@ LogStatus logStatus() {
   return st;
 }
 
+uint32_t logFreeBytes() { return freeBytes(); }
+
+void logRotateNow() {
+  if (!g_began) return;
+  logFlush();
+  rotate();
+}
+
+bool logClearAll() {
+  if (!g_began) return false;
+  logFlush();
+  closeCur();
+  LittleFS.remove("/log/cur.csv");
+  bool ok = true;
+  for (int pass = 0; pass < 20; pass++) {  // 40 names at a time, until the folder is empty
+    String names[40];
+    int n = 0;
+    File dir = LittleFS.open("/log/q");
+    if (!dir || !dir.isDirectory()) break;
+    for (File f = dir.openNextFile(); f && n < 40; f = dir.openNextFile()) names[n++] = String("/log/q/") + f.name();
+    dir.close();
+    if (n == 0) break;
+    for (int i = 0; i < n; i++) ok = LittleFS.remove(names[i]) && ok;
+  }
+  nvsPut("lq_seq", 0xFFFFFFFF);  // no half-uploaded file to resume
+  g_full = false;
+  return ok;
+}
+
 void logService(bool online, bool idle) {
   if (!g_began || !online || !idle || !ghTokenPresent()) return;
   const uint32_t now = millis();

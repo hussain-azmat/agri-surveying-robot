@@ -2,6 +2,7 @@
 
 #ifdef ARDUINO
 #include <ArduinoJson.h>
+#include <LittleFS.h>
 #include <WiFi.h>
 #include <esp_system.h>
 #include "config.h"
@@ -93,6 +94,7 @@ String statusJson() {
     ho["err"] = serialized(String(s.holdErrDeg, 2));
     ho["m"] = s.holdMode;
   }
+  d["autotest"] = serialized(autoTestJson());
   d["cap"] = serialized(String(s.cfg.maxSpeed, 2));  // the rover's own manual speed cap (page sliders stay below it)
   if (WiFi.status() == WL_CONNECTED) d["rssi"] = WiFi.RSSI();
 
@@ -186,6 +188,7 @@ void registerRoutes() {
   // ---- Arming and driving -------------------------------------------------------------------
   server.on("/api/arm", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     const char* why = "";
     if (stateArm(&why)) {
       otaClearJustUpdated();  // the update banner has been seen
@@ -208,6 +211,7 @@ void registerRoutes() {
   });
   server.on("/api/drive", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     if (stateSnapshot().mode != Mode::MANUAL) return reply(false, "not in manual mode");
     stateDrive(server.arg("t").toFloat(), server.arg("s").toFloat());
     server.send(204);
@@ -220,6 +224,7 @@ void registerRoutes() {
   //   hold=0|1 ff=0|1 kp= ki= kii= maxc= settle=   the gyro heading hold for straight driving (see HoldParams in motors.h)
   server.on("/api/tune", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     if (server.hasArg("reset")) {
       motorsSetTurnInner(TURN_INNER_SPEED);
       motorsSetRampDown(MOTOR_RAMP_DOWN_X);
@@ -261,6 +266,7 @@ void registerRoutes() {
   // ---- Paths ---------------------------------------------------------------------------------
   server.on("/api/rec/start", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     const char* why = "";
     if (pathRecStart(&why)) reply(true, "recording");
     else reply(false, why);
@@ -277,6 +283,7 @@ void registerRoutes() {
   });
   server.on("/api/path/load", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     if (!isIdle(stateSnapshot()) && stateSnapshot().mode == Mode::AUTO) return reply(false, "stop auto mode first");
     String msg;
     const bool ok = pathAutoPrepare(server.arg("name").c_str(), &msg);
@@ -284,14 +291,78 @@ void registerRoutes() {
   });
   server.on("/api/auto/start", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     const char* why = "";
     if (pathAutoBegin(&why)) reply(true, "auto mode started");
     else reply(false, why);
   });
 
+  // ---- Stand-alone forward/back test, and getting its logs out with no internet ---------------------------------
+  //   POST /api/autotest?runs=N   arm for the next N power-ons (0 = off); refused if the log flash cannot hold a whole test
+  //   POST /api/autotest?start=1  bench dry run (wheels lifted!), disarmed only
+  //   POST /api/autotest?abort=1  end it (STOP does the same)
+  server.on("/api/autotest", HTTP_GET, []() {
+    if (!guard()) return;
+    sendJson(200, autoTestJson());
+  });
+  server.on("/api/autotest", HTTP_POST, []() {
+    if (!guard()) return;
+    String msg;
+    bool ok = true;
+    if (server.hasArg("abort")) {
+      autoTestAbort("stopped from the page");
+      msg = "aborting";
+    } else if (autoTestBusy()) {
+      return reply(false, "the auto test is running");
+    } else if (server.hasArg("runs")) {
+      ok = autoTestSetRuns(server.arg("runs").toInt(), &msg);
+    } else if (server.hasArg("start")) {
+      ok = autoTestStartNow(&msg);
+    } else {
+      return reply(false, "give runs=N, start=1 or abort=1");
+    }
+    reply(ok, msg);
+  });
+  // Log files: list, download one, delete all (download first). Only while disarmed.
+  server.on("/api/log/list", HTTP_GET, []() {
+    if (!guard()) return;
+    if (!isIdle(stateSnapshot())) return reply(false, "disarm first");
+    logRotateNow();  // the file being written becomes a normal queued file
+    String o = "{\"free\":" + String(logFreeBytes()) + ",\"files\":[";
+    File dir = LittleFS.open("/log/q");
+    bool first = true;
+    if (dir && dir.isDirectory()) {
+      for (File f = dir.openNextFile(); f; f = dir.openNextFile()) {
+        if (!first) o += ",";
+        first = false;
+        o += "{\"n\":\"" + String(f.name()) + "\",\"b\":" + String((uint32_t)f.size()) + "}";
+      }
+    }
+    o += "]}";
+    sendJson(200, o);
+  });
+  server.on("/api/log/get", HTTP_GET, []() {
+    if (!guard()) return;
+    if (!isIdle(stateSnapshot())) return reply(false, "disarm first");
+    const String n = server.arg("f");
+    if (n.length() < 5 || n.length() > 40 || n.indexOf('/') >= 0 || n.indexOf("..") >= 0 || !n.endsWith(".csv")) return reply(false, "bad file name", 400);
+    File f = LittleFS.open(String("/log/q/") + n, "r");
+    if (!f) return reply(false, "no such file", 404);
+    server.sendHeader("Cache-Control", "no-store");
+    server.streamFile(f, "text/csv");
+    f.close();
+  });
+  server.on("/api/log/clear", HTTP_POST, []() {
+    if (!guard()) return;
+    if (!isIdle(stateSnapshot())) return reply(false, "disarm first");
+    const bool ok = logClearAll();
+    reply(ok, ok ? String("log files deleted, ") + String(logFreeBytes() / 1024) + " KB free" : "could not delete everything");
+  });
+
   // ---- Maintenance (only while disarmed) ------------------------------------------------------
   server.on("/api/ota/check", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     if (!isIdle(stateSnapshot())) return reply(false, "disarm first: updates only run while the rover is stopped");
     String msg;
     otaCheckNow(&msg, false);  // look only
@@ -299,6 +370,7 @@ void registerRoutes() {
   });
   server.on("/api/ota/install", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     if (!isIdle(stateSnapshot())) return reply(false, "disarm first: updates only run while the rover is stopped");
     String msg;
     otaCheckNow(&msg, false);  // is there anything newer?
@@ -308,6 +380,7 @@ void registerRoutes() {
   });
   server.on("/api/config/sync", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     if (!isIdle(stateSnapshot())) return reply(false, "disarm first");
     String msg;
     const bool applied = runtimeConfigSync(&msg);
@@ -315,12 +388,14 @@ void registerRoutes() {
   });
   server.on("/api/imu/calibrate", HTTP_POST, []() {
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     if (!isIdle(stateSnapshot())) return reply(false, "disarm first");
     imuRequestCalibration();
     reply(true, "calibrating for ~3 s: keep the rover still");
   });
   server.on("/api/bench", HTTP_POST, []() {  // wiring check: spin one wheel for a second
     if (!guard()) return;
+    if (autoTestBusy()) return reply(false, "the auto test is running: press STOP to end it first");
     if (!isIdle(stateSnapshot())) return reply(false, "only while disarmed");
     const int w = server.arg("w").toInt();
     float v = server.arg("v").toFloat();

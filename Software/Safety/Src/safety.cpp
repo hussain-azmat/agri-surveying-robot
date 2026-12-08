@@ -175,6 +175,9 @@ SafetyInput stateSafetyInput(const RoverState& s, uint32_t nowMs) {
 #include <freertos/task.h>
 #include <string.h>
 #include <sys/time.h>
+#include <Preferences.h>
+#include <esp_system.h>
+#include "autotest.h"
 #include "github_log.h"
 #include "motors.h"
 
@@ -290,6 +293,44 @@ void stateHeartbeat() {
 }
 
 namespace {
+// ---- stand-alone test: the state machine lives in the control task; the page only reads this copy and sends requests ----
+AutoTest g_at;
+portMUX_TYPE g_atMux = portMUX_INITIALIZER_UNLOCKED;
+struct AtPub {
+  uint8_t state = 0;
+  bool busy = false;
+  const char* reason = "";
+  uint16_t cycle = 0;
+  float legS = 0, elapsed = 0, countdown = 0;
+} g_atPub;
+volatile bool g_atReqStart = false;
+volatile bool g_atReqAbort = false;
+const char* volatile g_atAbortWhy = "stopped by request";
+
+const char* const kAtNames[] = {"OFF", "WAITING", "COUNTDOWN", "FORWARD", "PAUSE", "BACK", "PAUSE", "DONE", "ABORTED"};
+
+void atPublish() {
+  AtPub p;
+  p.state = (uint8_t)g_at.state();
+  p.busy = g_at.busy();
+  p.reason = g_at.reason();
+  p.cycle = g_at.cycle();
+  p.legS = g_at.legSeconds();
+  p.elapsed = g_at.elapsedS();
+  p.countdown = g_at.countdownLeftS();
+  portENTER_CRITICAL(&g_atMux);
+  g_atPub = p;
+  portEXIT_CRITICAL(&g_atMux);
+}
+AtPub atRead() {
+  portENTER_CRITICAL(&g_atMux);
+  const AtPub p = g_atPub;
+  portEXIT_CRITICAL(&g_atMux);
+  return p;
+}
+}  // namespace
+
+namespace {
 
 SafetyMemory g_safeMem;
 #if BATT_SENSE_ENABLED
@@ -333,6 +374,9 @@ void controlTask(void*) {
   bool stallLogged = false;
   bool logWasOn = false;
   uint32_t fixesSinceRow = 0, lastRowMs = 0, lastGgaMs = 0;
+  AtState atPrev = AtState::OFF;
+  float atWorstErr = 0;        // largest heading error during the leg in progress
+  uint8_t atWorstMode = 0;     // worst hold mode during the leg (2 = ran without the gyro)
 
   for (;;) {
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(CONTROL_PERIOD_MS));
@@ -365,6 +409,61 @@ void controlTask(void*) {
       g_state.battKnown = battKnown;
       g_state.battV = battV;
       s = g_state;
+    }
+
+    // ---- 2b. Stand-alone forward/back test: does nothing unless it was armed at power-on (or started by hand on the bench) ----
+    if (g_atReqAbort) {
+      g_atReqAbort = false;
+      g_at.abort(g_atAbortWhy);
+    }
+    if (g_atReqStart) {
+      g_atReqStart = false;
+      if (!g_at.busy() && s.mode == Mode::DISARMED) g_at.enable();
+    }
+    if (g_at.enabled()) {
+      AtIn ai;
+      ai.ready = im.ok && im.calibrated && !im.calibrating && im.tiltDeg < 10.0f;
+      ai.imuOk = im.ok;
+      ai.armed = s.mode == Mode::MANUAL;
+      ai.headingErrDeg = hold.errorDeg();
+      const AtOut ao = g_at.step(dt, ai);
+      if (ao.wantArm) {
+        const char* why = "";
+        if (!stateArm(&why)) g_at.armRefused(why);
+      }
+      if (ao.drive) stateDrive(ao.throttle, 0.0f);  // every tick: the command never goes stale, and 0 = hold still between legs
+      if (ao.disarm && s.mode != Mode::DISARMED) stateDisarm(g_at.state() == AtState::DONE ? "AUTOTEST_END" : "AUTOTEST_ABORT");
+      if (ao.wantArm || ao.drive || ao.disarm) s = stateSnapshot();
+
+      if (g_at.running()) {
+        atWorstErr = fmaxf(atWorstErr, fabsf(hold.errorDeg()));
+        atWorstMode = (uint8_t)fmaxf((float)atWorstMode, (float)hold.mode());
+      }
+      int dir = 0;
+      float secs = 0;
+      uint16_t idx = 0;
+      char ev[64];  // the log row keeps the first 23 characters
+      if (g_at.legJustStarted(&dir)) {
+        atWorstErr = 0;
+        atWorstMode = 0;
+        if (g_at.state() == AtState::FWD && g_at.cycle() == 1) logEvent(s, "AT:GO");
+      }
+      if (g_at.takeLegEnd(&dir, &secs, &idx)) {  // one row per leg: how long, where the heading ended, worst error, gyro used?
+        snprintf(ev, sizeof(ev), "AT:%c%u %.1fs e%+.1f x%.1f%s", dir > 0 ? 'F' : 'B', (unsigned)idx, (double)secs, (double)hold.errorDeg(),
+                 (double)atWorstErr, atWorstMode >= HOLD_TRIM ? "!" : "");
+        logEvent(s, ev);
+      }
+      if (g_at.state() != atPrev) {
+        if (g_at.state() == AtState::ABORTED || g_at.state() == AtState::DONE) {
+          snprintf(ev, sizeof(ev), "AT:%s", g_at.reason());
+          logEvent(s, ev);
+          serialLog(g_at.state() == AtState::DONE ? "INFO" : "WARN", "auto test %s: %s", g_at.state() == AtState::DONE ? "finished" : "ABORTED", g_at.reason());
+        } else if (g_at.state() == AtState::COUNTDOWN) {
+          serialLog("INFO", "auto test: countdown, the rover drives in %d s", (int)AUTOTEST_COUNTDOWN_S);
+        }
+        atPrev = g_at.state();
+      }
+      atPublish();
     }
 
     // ---- 3. Path following (AUTO only) ----
@@ -529,5 +628,98 @@ void controlStart() {
   wc.trigger_panic = true;
   if (esp_task_wdt_reconfigure(&wc) != ESP_OK) esp_task_wdt_init(&wc);
   xTaskCreatePinnedToCore(controlTask, "control", 8192, nullptr, 3, nullptr, 1);
+}
+
+// ---- stand-alone test: public API -------------------------------------------------------------------------------------
+void autoTestBoot() {
+  Preferences p;
+  if (!p.begin("atest", false)) return;
+  const uint8_t runs = p.getUChar("runs", 0);
+  // Only a real power-on starts it: a crash/brownout reboot, a software restart or an OTA update never does.
+  if (runs > 0 && esp_reset_reason() == ESP_RST_POWERON) {
+    p.putUChar("runs", (uint8_t)(runs - 1));  // spent BEFORE it starts: a reboot loop cannot repeat the test
+    g_at.enable();
+    atPublish();
+  }
+  p.end();
+}
+
+bool autoTestBusy() { return atRead().busy; }
+const char* autoTestStateName() { return kAtNames[atRead().state < 9 ? atRead().state : 0]; }
+
+uint8_t autoTestLed() {
+  switch ((AtState)atRead().state) {
+    case AtState::WAIT_READY: return 1;
+    case AtState::COUNTDOWN: return 2;
+    case AtState::FWD: case AtState::PAUSE_FWD: case AtState::BACK: case AtState::PAUSE_BACK: return 3;
+    case AtState::DONE: return 4;
+    case AtState::ABORTED: return 5;
+    default: return 0;
+  }
+}
+
+static uint8_t atRunsLeft() {
+  Preferences p;
+  uint8_t r = 0;
+  if (p.begin("atest", true)) {
+    r = p.getUChar("runs", 0);
+    p.end();
+  }
+  return r;
+}
+
+String autoTestJson() {
+  const AtPub p = atRead();
+  char b[224];
+  snprintf(b, sizeof(b), "{\"state\":\"%s\",\"reason\":\"%s\",\"runs\":%u,\"cycle\":%u,\"leg\":%.0f,\"t\":%.0f,\"cd\":%.0f,\"free\":%lu}",
+           kAtNames[p.state < 9 ? p.state : 0], p.reason, (unsigned)atRunsLeft(), (unsigned)p.cycle, (double)p.legS, (double)p.elapsed,
+           (double)p.countdown, (unsigned long)(logFreeBytes() / 1024));
+  return String(b);
+}
+
+bool autoTestSetRuns(int n, String* msg) {
+  if (n < 0 || n > 9) {
+    *msg = "runs must be 0 to 9";
+    return false;
+  }
+  if (n > 0) {
+    // One whole test at the current logging rate, plus the filesystem reserve. If it does not fit, rows would be dropped.
+    const RoverState s = stateSnapshot();
+    const uint32_t rowsPerS = 5 / (s.cfg.logEvery ? s.cfg.logEvery : 1) + (5 % (s.cfg.logEvery ? s.cfg.logEvery : 1) ? 1 : 0);
+    const uint32_t need = (uint32_t)(AUTOTEST_TOTAL_S + 30) * rowsPerS * 180UL + LOG_FS_RESERVE_BYTES;
+    if (logFreeBytes() < need) {
+      *msg = String("the log flash has ") + (logFreeBytes() / 1024) + " KB free but a whole test needs about " + (need / 1024) +
+             " KB: download the old logs and clear them first";
+      return false;
+    }
+  }
+  Preferences p;
+  if (!p.begin("atest", false)) {
+    *msg = "could not save";
+    return false;
+  }
+  p.putUChar("runs", (uint8_t)n);
+  p.end();
+  *msg = n ? String("armed for the next ") + n + " power-on(s)" : String("auto test is OFF");
+  return true;
+}
+
+bool autoTestStartNow(String* msg) {
+  if (autoTestBusy()) {
+    *msg = "already running";
+    return false;
+  }
+  if (stateSnapshot().mode != Mode::DISARMED) {
+    *msg = "disarm first";
+    return false;
+  }
+  g_atReqStart = true;
+  *msg = "started: waits until the rover is still, then counts down and drives. WHEELS OFF THE GROUND on the bench!";
+  return true;
+}
+
+void autoTestAbort(const char* why) {
+  g_atAbortWhy = why && *why ? why : "stopped by request";
+  g_atReqAbort = true;
 }
 #endif

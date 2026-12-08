@@ -63,6 +63,7 @@ void setup() {
   otaBegin();
   wifiBegin(forceSetup);
   remoteBegin();
+  autoTestBoot();  // armed for this power-on? (only a real power-on can start the stand-alone test)
   controlStart();  // from here the failsafes are live
 
   String from;
@@ -99,9 +100,11 @@ void loop() {
 
   // Network chores run ONLY when the rover is stopped, never while it can move.
   const bool online = wifiOnline() && wifiTimeSynced();
-  const bool stopped = idleFor(s, 3000);
+  // During the stand-alone test nothing network-related runs (an update would reboot it mid-test); logging itself keeps going.
+  const bool testBusy = autoTestBusy();
+  const bool stopped = idleFor(s, 3000) && !testBusy;
   otaService(online, stopped);
-  logService(online, idleFor(s, s.cfg.uploadIdleS * 1000UL));
+  logService(online, !testBusy && idleFor(s, s.cfg.uploadIdleS * 1000UL));
   pathService(online, stopped);
   if (online && stopped && millis() - g_lastCfgSyncMs > s.cfg.syncIntervalS * 1000UL) {
     g_lastCfgSyncMs = millis();
@@ -112,11 +115,24 @@ void loop() {
   if (!wifiTimeSynced()) gpsSyncSystemClock();  // in the field: real dates from the GPS
 
   // Status LED: off = disarmed, slow blink = manual, fast blink = auto.
+  // Stand-alone test: slow blink = waiting for it to be still, fast = countdown (walk away), steady = driving,
+  // 3 flashes + pause = finished, rapid flicker = aborted.
   static uint32_t ledMs = 0;
   if (millis() - ledMs > 100) {
     ledMs = millis();
-    const uint32_t period = s.mode == Mode::AUTO ? 2 : (s.mode == Mode::MANUAL ? 5 : 0);
-    digitalWrite(PIN_STATUS_LED, period ? ((millis() / 100) % period) < 1 : LOW);
+    const uint8_t tl = autoTestLed();
+    const uint32_t tick = millis() / 100;
+    bool on;
+    if (tl == 1) on = (tick % 10) < 5;
+    else if (tl == 2) on = (tick % 4) < 2;
+    else if (tl == 3) on = true;
+    else if (tl == 4) { const uint32_t k = tick % 20; on = k == 0 || k == 2 || k == 4; }
+    else if (tl == 5) on = (tick % 2) == 0;
+    else {
+      const uint32_t period = s.mode == Mode::AUTO ? 2 : (s.mode == Mode::MANUAL ? 5 : 0);
+      on = period ? (tick % period) < 1 : false;
+    }
+    digitalWrite(PIN_STATUS_LED, on ? HIGH : LOW);
   }
   delay(2);  // let the WiFi/web stack run
 }

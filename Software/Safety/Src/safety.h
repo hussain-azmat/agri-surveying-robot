@@ -168,4 +168,17 @@ void controlStart();
 // being commanded, so idle time never overwrites a run). One text line per tick: yaw rate x20 (deg/s), PID output x1000,
 // left and right wheel output x100, flags (bit0 PID active, bit1 gyro ok, bits2-3 hold mode, bit4 throttle command != 0), dt ms.
 String traceDump();
+
+// ---- Stand-alone forward/back test (autotest.h) ----------------------------------------------------------------
+// Armed for N power-ons with autoTestSetRuns(); each power-on (a real one, not a reboot after a crash or an update) uses one
+// run and starts the test by itself: wait until still and calibrated, countdown, then forward/back cycles. Never started by
+// default, never retried. While it is busy the page cannot arm or drive; STOP always works and ends the test.
+void autoTestBoot();                                   // setup(), before controlStart()
+bool autoTestBusy();                                   // true from the wait until the test has ended
+const char* autoTestStateName();
+uint8_t autoTestLed();                                 // 0 none, 1 waiting, 2 countdown, 3 driving, 4 finished, 5 aborted
+String autoTestJson();                                 // {"state":..,"reason":..,"runs":..,"cycle":..,...}
+bool autoTestSetRuns(int n, String* msg);              // 0 = off. Refuses if the log flash is too full to hold a whole test
+bool autoTestStartNow(String* msg);                    // bench dry run (wheels lifted!): disarmed only, does not use a run
+void autoTestAbort(const char* why);
 #endif
