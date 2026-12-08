@@ -163,4 +163,9 @@ SafetyParams stateSafetyParams(const RuntimeConfig& cfg);
 // stops the rover by itself within the command timeout.
 
 void controlStart();
+
+// Flight recorder for straight-driving bench work: the last 10 s of manual driving at 100 Hz (only while the rover is moving or
+// being commanded, so idle time never overwrites a run). One text line per tick: yaw rate x20 (deg/s), PID output x1000,
+// left and right wheel output x100, flags (bit0 PID active, bit1 gyro ok, bits2-3 hold mode, bit4 throttle command != 0), dt ms.
+String traceDump();
 #endif

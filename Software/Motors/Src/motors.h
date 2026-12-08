@@ -122,6 +122,7 @@ struct HeadingHold {
   static constexpr float AVG_TAU_S = 0.5f;    // smoothing of the correction that is learned at the end of a run
   static constexpr float LEARN_MIN_S = 1.5f;  // shorter runs are not learned
   static constexpr float IMU_GRACE_S = 0.3f;  // a gyro dropout shorter than this is ridden out (the last correction is held)
+  static constexpr float ANCHOR_KEEP_S = 60.0f;  // the remembered heading is forgotten after this long without driving
   void setParams(const HoldParams& p) { p_ = p.sanitized(); }
   const HoldParams& params() const { return p_; }
   // Call every control tick. `active`: straight manual driving right now (or its slow-down); `dir`: +1 forward, -1 back.
@@ -130,8 +131,10 @@ struct HeadingHold {
   float update(float dt, float yawRateDps, bool imuOk, bool active, int dir = 1) {
     if (!p_.enabled || !active || !isfinite(dt) || dt <= 0.0f) {
       endRun();
+      if (isfinite(dt) && dt > 0.0f && (idle_ += dt) > ANCHOR_KEEP_S) err_ = 0.0f;  // nobody touched it for a minute: the heading may have changed
       return 0.0f;
     }
+    idle_ = 0.0f;
     if (t_ == 0.0f) {  // a new run
       idx_ = dir >= 0 ? 0 : 1;
       avg_ = p_.ff ? clampf(trim_[idx_], -p_.maxC, p_.maxC) : 0.0f;
@@ -166,6 +169,10 @@ struct HeadingHold {
   }
   float correction() const { return c_; }
   float errorDeg() const { return err_; }
+  // The heading the rover started on is the reference for every straight run until a deliberate turn, a disarm, a stall or a
+  // minute of idling: the angle error carries over a stop, so a run starts by steering back to the anchor instead of
+  // adding its own drift on top of the last one. Call this whenever the heading is changed on purpose.
+  void breakAnchor() { err_ = 0.0f; errI_ = 0.0f; }
   HoldMode mode() const { return mode_; }
   float remembered(int dir) const { return trim_[dir >= 0 ? 0 : 1]; }
  private:
@@ -177,10 +184,10 @@ struct HeadingHold {
       trim_[idx_] = learned_[idx_] ? trim_[idx_] + 0.5f * (v - trim_[idx_]) : v;
       learned_[idx_] = true;
     }
-    t_ = 0; err_ = 0; errI_ = 0; c_ = 0; avg_ = 0; lost_ = 0; mode_ = HOLD_OFF;
+    t_ = 0; errI_ = 0; c_ = 0; avg_ = 0; lost_ = 0; mode_ = HOLD_OFF;  // err_ stays: it is the anchor
   }
   HoldParams p_;
-  float t_ = 0, err_ = 0, errI_ = 0, c_ = 0, avg_ = 0, lost_ = 0;
+  float t_ = 0, err_ = 0, errI_ = 0, c_ = 0, avg_ = 0, lost_ = 0, idle_ = 0;
   float trim_[2] = {0, 0};  // learned correction: [0] forward, [1] back
   bool learned_[2] = {false, false};
   bool cleanRun_ = true;

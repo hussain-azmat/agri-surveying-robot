@@ -178,6 +178,31 @@ SafetyInput stateSafetyInput(const RoverState& s, uint32_t nowMs) {
 #include "github_log.h"
 #include "motors.h"
 
+namespace {
+struct TraceSample { int16_t rate; int16_t c; int8_t l; int8_t r; uint8_t flags; uint8_t dt; };
+constexpr int TRACE_N = 1000;
+TraceSample g_trace[TRACE_N];
+volatile uint32_t g_traceHead = 0;  // total samples written
+int8_t pct(float v) { return (int8_t)lroundf(constrain(v, -1.0f, 1.0f) * 100.0f); }
+}  // namespace
+
+String traceDump() {
+  const uint32_t head = g_traceHead;
+  const uint32_t n = head < TRACE_N ? head : TRACE_N;
+  String s;
+  s.reserve(n * 22 + 32);
+  s += "n=";
+  s += n;
+  s += "\n";
+  char line[48];
+  for (uint32_t i = 0; i < n; i++) {
+    const TraceSample& t = g_trace[(head - n + i) % TRACE_N];
+    snprintf(line, sizeof(line), "%d,%d,%d,%d,%u,%u\n", t.rate, t.c, t.l, t.r, (unsigned)t.flags, (unsigned)t.dt);
+    s += line;
+  }
+  return s;
+}
+
 RoverState g_state;
 static SemaphoreHandle_t g_mux = nullptr;
 
@@ -375,6 +400,8 @@ void controlTask(void*) {
     // so the stop does not swing the heading. A turn command or anything that stops the motors ends it at once.
     const bool slowing = manualOk && straightWas && !straightCmd && !manualIsTurn(s.cmdThrottle, s.cmdTurn) && !motorsStopped();
     if (!straightCmd && !slowing) straightWas = false;
+    // A deliberate turn, a stall, a disarm or leaving manual mode changes the heading on purpose: the anchor starts over.
+    if (!manualOk || manualIsTurn(s.cmdThrottle, s.cmdTurn)) hold.breakAnchor();
     hold.setParams(holdGetParams());
     const float holdC = hold.update(dt, im.yawRateDps, im.ok, straightCmd || slowing, straightCmd ? straightDir : (slowing ? straightDir : 1));
     if (hold.mode() != holdModePrev) {
@@ -384,6 +411,7 @@ void controlTask(void*) {
     }
     const bool turnActive = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL && manualIsTurn(s.cmdThrottle, s.cmdTurn);
     const bool stalled = stall.update(dt, im.yawRateDps, im.ok, turnActive);
+    if (stalled) hold.breakAnchor();
     if (stalled && !stallLogged) serialLog("WARN", "turn stalled (no rotation for %.1f s): motors cut until the button is released", (double)StallGuard::LIMIT_S);
     stallLogged = stalled;
     if (so.disarm) {
@@ -407,6 +435,19 @@ void controlTask(void*) {
       motorsDrive(fc.throttle, fc.turn, 1.0f);
     }
     motorsUpdate(dt);
+    if (s.mode == Mode::MANUAL && (straightCmd || slowing || !motorsStopped() || fabsf(s.cmdThrottle) > 0.0f)) {
+      float ap[W_COUNT];
+      motorsGetApplied(ap);
+      const WheelSpeeds o = applyHold(WheelSpeeds{ap[W_FL], ap[W_FR], ap[W_RL], ap[W_RR]}, holdC);
+      TraceSample& t = g_trace[g_traceHead % TRACE_N];
+      t.rate = (int16_t)constrain(lroundf((isfinite(im.yawRateDps) ? im.yawRateDps : 0.0f) * 20.0f), -32000L, 32000L);
+      t.c = (int16_t)lroundf(holdC * 1000.0f);
+      t.l = pct(o.fl);
+      t.r = pct(o.fr);
+      t.flags = (uint8_t)((straightCmd || slowing ? 1 : 0) | (im.ok ? 2 : 0) | ((uint8_t)hold.mode() << 2) | (fabsf(s.cmdThrottle) > 0.0f ? 16 : 0));
+      t.dt = (uint8_t)constrain(lroundf(dt * 1000.0f), 0L, 255L);
+      g_traceHead = g_traceHead + 1;
+    }
 
     // ---- 6. Straight-line check and the log sample ----
     // The commands that were actually applied: a turn the operator or the follower asked for is not "drift".

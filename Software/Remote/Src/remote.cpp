@@ -173,6 +173,11 @@ void registerRoutes() {
   server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", UI_CONTROL_HTML); });
   server.on("/api/ping", HTTP_GET, []() { sendJson(200, String("{\"ok\":true,\"id\":\"") + roverId() + "\"}"); });
 
+  server.on("/api/trace", HTTP_GET, []() {  // bench: the last 10 s of manual driving at 100 Hz, see traceDump()
+    if (!guard()) return;
+    server.send(200, "text/plain", traceDump());
+  });
+
   server.on("/api/status", HTTP_GET, []() {
     if (!guard()) return;
     sendJson(200, statusJson());

@@ -290,6 +290,24 @@ TEST(hold_later_runs_blend_into_the_trim_instead_of_replacing_it) {
   CHECK(second < first && second > 0.0f);  // moved toward zero, but not all the way
 }
 
+TEST(hold_remembers_the_starting_heading_across_stops_until_a_turn_or_a_long_idle) {
+  HeadingHold h;
+  for (int i = 0; i < 100; i++) h.update(0.01f, 4.0f, true, true);   // run 1 ends 4 degrees clockwise of the anchor
+  const float e1 = h.errorDeg();
+  CHECK(e1 > 2.0f);
+  for (int i = 0; i < 100; i++) h.update(0.01f, 0.0f, true, false);  // stopped for 1 s
+  CHECK_NEAR(h.errorDeg(), e1, 1e-6);                                  // the error is still remembered
+  float c = 0;
+  for (int i = 0; i < 40; i++) c = h.update(0.01f, 0.0f, true, true);   // run 2 starts by steering back (c > 0 = counter it)
+  CHECK(c > 0.0f);
+  h.breakAnchor();                                                      // a deliberate turn
+  CHECK(h.errorDeg() == 0.0f);
+  HeadingHold g;
+  for (int i = 0; i < 100; i++) g.update(0.01f, 4.0f, true, true);
+  for (int i = 0; i < 6100; i++) g.update(0.01f, 0.0f, true, false);   // 61 s idle
+  CHECK(g.errorDeg() == 0.0f);
+}
+
 TEST(reversal_brakes_first_then_pauses_then_goes) {
   const float P = 0.15f;
   CHECK(reverseGate(-1.0f, 1.0f, 1, 0.0f, P) == 0.0f);   // moving forward, told to reverse: brake to zero first
