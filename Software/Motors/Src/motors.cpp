@@ -22,6 +22,8 @@ int8_t g_lastMove[W_COUNT] = {0, 0, 0, 0};          // direction each wheel last
 float g_sinceZero[W_COUNT] = {9, 9, 9, 9};          // seconds each wheel has been at zero
 bool g_ready = false;
 HoldParams g_holdParams;                        // live heading-hold tuning (see HoldParams)
+volatile float g_straightScale = STRAIGHT_SCALE;  // bench override of the straight-driving power
+volatile float g_holdC = 0.0f;                    // heading-PID output, applied to the wheel speeds after the ramp
 volatile float g_rampDownX = MOTOR_RAMP_DOWN_X;  // bench override of the slow-down ramp factor
 volatile float g_turnInner = TURN_INNER_SPEED;  // bench override of the inside-wheel speed in manual left/right
 
@@ -114,14 +116,16 @@ void motorsSetWheels(const float target[W_COUNT]) {
     if (!isfinite(v)) v = 0;  // a NaN must never become full speed
     g_target[w] = constrain(v, -1.0f, 1.0f) * WHEEL_TRIM[w];
   }
+  g_holdC = 0.0f;  // only motorsDrive() sets a correction
 }
 
 void motorsDrive(float throttle, float turn, float limit, float manualPower, float holdCorr) {
-  WheelSpeeds s = manualPower > 0.0f ? mixSkidSteerManual(throttle, turn, limit, manualPower, g_turnInner)
+  WheelSpeeds s = manualPower > 0.0f ? mixSkidSteerManual(throttle, turn, limit, manualPower, g_turnInner, g_straightScale)
                                      : mixSkidSteer(throttle, turn, limit);
-  if (manualPower > 0.0f && manualIsStraight(throttle, turn)) s = applyHold(s, holdCorr);
   const float t[W_COUNT] = {s.fl, s.fr, s.rl, s.rr};
   motorsSetWheels(t);
+  // The heading-PID correction is applied in motorsUpdate(), on the ramped speeds, so it also steers while the rover slows down.
+  if (manualPower > 0.0f && isfinite(holdCorr)) g_holdC = constrain(holdCorr, -HoldParams::ABS_MAX_C, HoldParams::ABS_MAX_C);
 }
 
 void motorsSetTurnInner(float v) {
@@ -129,6 +133,12 @@ void motorsSetTurnInner(float v) {
 }
 
 float motorsTurnInner() { return g_turnInner; }
+
+void motorsSetStraightScale(float x) {
+  if (isfinite(x)) g_straightScale = constrain(x, 0.3f, 1.0f);
+}
+
+float motorsStraightScale() { return g_straightScale; }
 
 void motorsSetRampDown(float x) {
   if (isfinite(x)) g_rampDownX = constrain(x, 0.2f, 10.0f);
@@ -150,11 +160,13 @@ void motorsStop() {
     g_applied[w] = 0;
     writeWheel(w, 0);
   }
+  g_holdC = 0.0f;
 }
 
 void motorsUpdate(float dt) {
   if (!(dt > 0) || dt > 0.2f) dt = 0.01f;
   const float step = MOTOR_RAMP_PER_S * dt;
+  float out[W_COUNT];
   for (int w = 0; w < W_COUNT; w++) {
     // A reversal passes through zero and pauses there (REVERSE_PAUSE_S) before the opposite PWM starts.
     const float tgt = reverseGate(g_target[w], g_applied[w], g_lastMove[w], g_sinceZero[w], REVERSE_PAUSE_S);
@@ -171,8 +183,12 @@ void motorsUpdate(float dt) {
     } else {
       g_sinceZero[w] += dt;
     }
-    writeWheel(w, g_applied[w]);
+    out[w] = g_applied[w];
   }
+  // Heading PID: differential on top of the ramped speeds (a no-op unless it is straight manual driving or its slow-down).
+  const WheelSpeeds hs = applyHold(WheelSpeeds{out[W_FL], out[W_FR], out[W_RL], out[W_RR]}, g_holdC);
+  const float fin[W_COUNT] = {hs.fl, hs.fr, hs.rl, hs.rr};
+  for (int w = 0; w < W_COUNT; w++) writeWheel(w, fin[w]);
 }
 
 bool motorsStopped() {

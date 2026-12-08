@@ -47,7 +47,8 @@ inline WheelSpeeds mixSkidSteer(float throttle, float turn, float limit = 1.0f) 
 //    is at full `power`; both sides go the same way.
 // `innerSpeed` is TURN_INNER_SPEED unless the bench override (/api/tune) changes it at run time.
 // Commands under 0.3 are ignored. `limit` only matters as a stop (0 = stopped). Auto mode keeps using mixSkidSteer.
-inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, float power, float innerSpeed = TURN_INNER_SPEED) {
+inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, float power, float innerSpeed = TURN_INNER_SPEED,
+                                      float straightScale = 1.0f) {
   WheelSpeeds w;  // all stopped
   if (!isfinite(throttle) || !isfinite(turn) || !isfinite(limit) || !isfinite(power) || !isfinite(innerSpeed)) return w;
   if (limit <= 0.0f || power <= 0.0f) return w;
@@ -64,7 +65,9 @@ inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, f
       w.fl = w.rl = inner;
     }
   } else if (as < 0.3f) {  // straight
-    const float v = (throttle > 0.0f ? p : -p);
+    // `straightScale` < 1 leaves headroom so the heading PID can speed one side up as well as slow the other down.
+    const float sc = isfinite(straightScale) ? clampf(straightScale, 0.3f, 1.0f) : 1.0f;
+    const float v = (throttle > 0.0f ? p : -p) * sc;
     w.fl = w.fr = w.rl = w.rr = v;
   } else {  // arc
     const WheelSpeeds m = mixSkidSteer(throttle, turn, 1.0f);
@@ -83,7 +86,7 @@ inline WheelSpeeds mixSkidSteerManual(float throttle, float turn, float limit, f
 // Heading hold for straight manual driving. The wheels get the same command, but the motors, the load and the battery sag
 // are never identical, so the rover veers. The gyro measures the yaw rate (clockwise positive, deg/s); the correction `c`
 // (clockwise veer -> c > 0, counter-clockwise -> c < 0) is used by applyHold() to slow the side that is running away. At full
-// power the only way to steer is to slow a side.
+// power the only way to steer is to slow a side; straight driving therefore runs at STRAIGHT_SCALE so both directions work.
 //   c = ff + kp * rate + ki * angle + kii * (integral of angle)
 // `angle` is how far the rover has turned since the run began, so the hold also steers it BACK to the heading it started on.
 // `ff` (feed-forward) is the correction the last run of the same direction (forward or back) ended with; the next run starts
@@ -154,17 +157,20 @@ struct HeadingHold {
   int idx_ = 0;
 };
 
-// Applies a heading-hold correction to straight wheel speeds (all four equal, either direction): the side whose speed would
-// push the rover further the wrong way is slowed by |c|. c > 0 = veering clockwise, so slow the LEFT side when going forward;
-// going backward the signs of the wheel speeds flip, so the RIGHT side is slowed instead.
+// Applies the heading-PID output `c` to the wheel speeds (all four equal, either direction), symmetrically: the side running
+// away is slowed by c/2 and the other side sped up by c/2, so the two sides differ by c of their speed. c > 0 = veering
+// clockwise, so going forward the LEFT side is slowed and the right one sped up; going backward the speeds are negative and
+// the factors flip, so the RIGHT side is slowed instead. Each wheel is clamped to full scale. Because it works on the speeds
+// as they actually run (after the ramp), the correction keeps steering while the rover slows down after a release.
 inline WheelSpeeds applyHold(WheelSpeeds w, float c) {
   if (!isfinite(c) || c == 0.0f) return w;
   c = clampf(c, -HoldParams::ABS_MAX_C, HoldParams::ABS_MAX_C);
-  const bool forward = (w.fl + w.fr + w.rl + w.rr) > 0.0f;
-  const bool slowLeft = (c > 0.0f) == forward;
-  const float k = 1.0f - fabsf(c);
-  if (slowLeft) { w.fl *= k; w.rl *= k; }
-  else          { w.fr *= k; w.rr *= k; }
+  const float sum = w.fl + w.fr + w.rl + w.rr;
+  if (sum == 0.0f) return w;
+  const float d = (sum > 0.0f ? 1.0f : -1.0f) * c * 0.5f;
+  const float kl = 1.0f - d, kr = 1.0f + d;
+  w.fl = clampf(w.fl * kl, -1.0f, 1.0f); w.rl = clampf(w.rl * kl, -1.0f, 1.0f);
+  w.fr = clampf(w.fr * kr, -1.0f, 1.0f); w.rr = clampf(w.rr * kr, -1.0f, 1.0f);
   return w;
 }
 
@@ -257,6 +263,8 @@ void motorsDrive(float throttle, float turn, float limit = 1.0f, float manualPow
 // Bench override of TURN_INNER_SPEED for manual left/right (clamped to -1..1; NaN ignored). Lost at reboot. For tuning only.
 void motorsSetTurnInner(float v);
 float motorsTurnInner();
+void motorsSetStraightScale(float x);  // straight manual driving power, 0.3..1 of full (bench tuning, lost at reboot)
+float motorsStraightScale();
 void motorsSetRampDown(float x);  // slow-down ramp = x times the speed-up ramp, 0.2..10 (bench tuning, lost at reboot)
 float motorsRampDown();
 // Live heading-hold parameters (set by /api/tune, read by the control task each tick). Lost at reboot.

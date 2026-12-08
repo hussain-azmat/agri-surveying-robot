@@ -79,28 +79,54 @@ TEST(manual_power_never_exceeds_full_scale_or_trusts_garbage) {
 
 // ------------------------------------------------------------ heading hold ----
 
-TEST(hold_slows_the_left_side_when_going_forward_and_veering_clockwise) {
-  WheelSpeeds f = mixSkidSteerManual(1.0f, 0.0f, 0.8f, 1.0f);
-  WheelSpeeds a = applyHold(f, 0.2f);  // clockwise veer
-  CHECK_NEAR(a.fl, 0.8, 1e-6); CHECK_NEAR(a.rl, 0.8, 1e-6);
-  CHECK(a.fr == 1.0f && a.rr == 1.0f);
+TEST(hold_steers_both_sides_when_going_forward_and_veering_clockwise) {
+  WheelSpeeds f = mixSkidSteerManual(1.0f, 0.0f, 0.8f, 1.0f, TURN_INNER_SPEED, 0.8f);  // straight at 80 %
+  CHECK_NEAR(f.fl, 0.8, 1e-6);
+  WheelSpeeds a = applyHold(f, 0.2f);  // clockwise veer: slow the left side, speed up the right side
+  CHECK_NEAR(a.fl, 0.72, 1e-6); CHECK_NEAR(a.rl, 0.72, 1e-6);
+  CHECK_NEAR(a.fr, 0.88, 1e-6); CHECK_NEAR(a.rr, 0.88, 1e-6);
   WheelSpeeds b = applyHold(f, -0.2f);  // counter-clockwise veer
-  CHECK_NEAR(b.fr, 0.8, 1e-6); CHECK(b.fl == 1.0f);
+  CHECK_NEAR(b.fr, 0.72, 1e-6); CHECK_NEAR(b.fl, 0.88, 1e-6);
 }
 
-TEST(hold_slows_the_right_side_when_going_back_and_veering_clockwise) {
-  WheelSpeeds r = mixSkidSteerManual(-1.0f, 0.0f, 0.8f, 1.0f);
-  WheelSpeeds a = applyHold(r, 0.2f);
-  CHECK_NEAR(a.fr, -0.8, 1e-6); CHECK_NEAR(a.rr, -0.8, 1e-6);
-  CHECK(a.fl == -1.0f && a.rl == -1.0f);
+TEST(hold_steers_both_sides_when_going_back_and_veering_clockwise) {
+  WheelSpeeds r = mixSkidSteerManual(-1.0f, 0.0f, 0.8f, 1.0f, TURN_INNER_SPEED, 0.8f);
+  WheelSpeeds a = applyHold(r, 0.2f);  // the right side is the one to slow when reversing
+  CHECK_NEAR(a.fr, -0.72, 1e-6); CHECK_NEAR(a.rr, -0.72, 1e-6);
+  CHECK_NEAR(a.fl, -0.88, 1e-6); CHECK_NEAR(a.rl, -0.88, 1e-6);
 }
 
-TEST(hold_is_capped_and_ignores_garbage) {
-  WheelSpeeds f = mixSkidSteerManual(1.0f, 0.0f, 0.8f, 1.0f);
-  WheelSpeeds a = applyHold(f, 5.0f);
-  CHECK_NEAR(a.fl, 1.0f - HoldParams::ABS_MAX_C, 1e-6);
+TEST(hold_is_capped_clamped_and_ignores_garbage) {
+  WheelSpeeds f = mixSkidSteerManual(1.0f, 0.0f, 0.8f, 1.0f, TURN_INNER_SPEED, 0.8f);
+  WheelSpeeds a = applyHold(f, 5.0f);  // capped at ABS_MAX_C
+  CHECK_NEAR(a.fl, 0.8f * (1.0f - HoldParams::ABS_MAX_C / 2.0f), 1e-6);
+  WheelSpeeds full = mixSkidSteerManual(1.0f, 0.0f, 1.0f, 1.0f);  // at full power the faster side cannot go past 1.0
+  WheelSpeeds c = applyHold(full, 0.2f);
+  CHECK_NEAR(c.fl, 0.9, 1e-6); CHECK(c.fr == 1.0f);
   WheelSpeeds n = applyHold(f, NAN);
-  CHECK(n.fl == 1.0f && n.fr == 1.0f);
+  CHECK(n.fl == 0.8f && n.fr == 0.8f);
+  WheelSpeeds z = applyHold(WheelSpeeds(), 0.2f);  // stopped stays stopped
+  CHECK(z.fl == 0.0f && z.fr == 0.0f);
+}
+
+TEST(hold_keeps_steering_while_the_speeds_ramp_down) {
+  WheelSpeeds slow = mixSkidSteerManual(1.0f, 0.0f, 1.0f, 1.0f, TURN_INNER_SPEED, 0.3f);  // a slowed-down state
+  WheelSpeeds a = applyHold(slow, 0.2f);
+  CHECK(a.fl < a.fr);  // still a differential, in proportion to the speed
+  CHECK_NEAR(a.fr - a.fl, 0.2 * 0.3, 1e-6);
+}
+
+TEST(straight_scale_only_changes_straight_driving) {
+  WheelSpeeds s = mixSkidSteerManual(1.0f, 0.0f, 1.0f, 1.0f, TURN_INNER_SPEED, 0.85f);
+  CHECK_NEAR(s.fl, 0.85, 1e-6); CHECK_NEAR(s.rr, 0.85, 1e-6);
+  WheelSpeeds b = mixSkidSteerManual(-1.0f, 0.0f, 1.0f, 1.0f, TURN_INNER_SPEED, 0.85f);
+  CHECK_NEAR(b.fl, -0.85, 1e-6);
+  WheelSpeeds t = mixSkidSteerManual(0.0f, 1.0f, 1.0f, 1.0f, TURN_INNER_SPEED, 0.85f);  // turns stay at full power
+  CHECK(t.fl == 1.0f);
+  WheelSpeeds lo = mixSkidSteerManual(1.0f, 0.0f, 1.0f, 1.0f, TURN_INNER_SPEED, 0.0f);  // clamped to 0.3
+  CHECK_NEAR(lo.fl, 0.3, 1e-6);
+  WheelSpeeds n = mixSkidSteerManual(1.0f, 0.0f, 1.0f, 1.0f, TURN_INNER_SPEED, NAN);
+  CHECK(n.fl == 1.0f);
 }
 
 TEST(hold_waits_to_settle_then_follows_the_yaw_rate_and_resets) {

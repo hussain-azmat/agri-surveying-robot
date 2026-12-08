@@ -301,6 +301,8 @@ void controlTask(void*) {
   ImuWindow imuWin;            // raw IMU readings averaged between two log rows
   StraightMonitor straight;    // veer from a straight line while no turn is commanded
   HeadingHold hold;            // gyro correction that keeps straight manual driving straight
+  bool straightWas = false;    // the last manual command was straight: the PID keeps steering while the rover slows to a stop
+  int straightDir = 1;
   StallGuard stall;            // cuts the motors when a commanded turn does not rotate the rover
   bool stallLogged = false;
   bool logWasOn = false;
@@ -362,9 +364,18 @@ void controlTask(void*) {
     const SafetyOutput so = safetyEvaluate(in, stateSafetyParams(s.cfg), &g_safeMem);
 
     // ---- 5. Act ----
-    const bool holdActive = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL && manualIsStraight(s.cmdThrottle, s.cmdTurn);
+    const bool manualOk = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL;
+    const bool straightCmd = manualOk && manualIsStraight(s.cmdThrottle, s.cmdTurn);
+    if (straightCmd) {
+      straightWas = true;
+      straightDir = s.cmdThrottle >= 0.0f ? 1 : -1;
+    }
+    // After a release (command back to 0) the wheels still ramp down for a moment: keep the PID on until they have stopped,
+    // so the stop does not swing the heading. A turn command or anything that stops the motors ends it at once.
+    const bool slowing = manualOk && straightWas && !straightCmd && !manualIsTurn(s.cmdThrottle, s.cmdTurn) && !motorsStopped();
+    if (!straightCmd && !slowing) straightWas = false;
     hold.setParams(holdGetParams());
-    const float holdC = hold.update(dt, im.yawRateDps, im.ok, holdActive, s.cmdThrottle >= 0.0f ? 1 : -1);
+    const float holdC = hold.update(dt, im.yawRateDps, im.ok, straightCmd || slowing, straightCmd ? straightDir : (slowing ? straightDir : 1));
     const bool turnActive = !so.disarm && so.allowMotion && s.mode == Mode::MANUAL && manualIsTurn(s.cmdThrottle, s.cmdTurn);
     const bool stalled = stall.update(dt, im.yawRateDps, im.ok, turnActive);
     if (stalled && !stallLogged) serialLog("WARN", "turn stalled (no rotation for %.1f s): motors cut until the button is released", (double)StallGuard::LIMIT_S);
