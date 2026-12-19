@@ -21,3 +21,9 @@ secrets.*
 Thumbs.db
 __pycache__/
 *.pyc
+
+# survey-rover: real WiFi/token values stay on this machine (the rover keeps them in its flash)
+survey-rover/secrets.h
+# ...but these two are source code (no secrets in them) and match the generic patterns above
+!survey-rover/secrets.example.h
+!survey-rover/credentials.h
